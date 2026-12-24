@@ -819,20 +819,35 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ user, onLogout, th
                 <label className="sv-label">Class / Board</label>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
                   {["Class 8", "Class 9", "Class 10 - Bihar Board", "Class 10 - CBSE", "Class 12 - Science", "Class 12 - Arts", "Competitive Exam"].map((opt) => (
-                    <button type="button" key={opt} className={`sv-btn sv-btn-sm ${profileForm.class_or_board === opt ? "sv-btn-primary" : ""}`} onClick={() => setProfileForm((f) => ({ ...f, class_or_board: opt }))}>{opt}</button>
+                    <button
+                      type="button"
+                      key={opt}
+                      className={`sv-btn sv-btn-sm ${profileForm.class_or_board === opt ? "sv-btn-primary" : ""}`}
+                      onClick={() =>
+                        setProfileForm((f) => ({
+                          ...f,
+                          class_or_board: opt,
+                          selected_exam: opt === "Competitive Exam" ? "" : "Board Exam",
+                        }))
+                      }
+                    >
+                      {opt}
+                    </button>
                   ))}
                 </div>
-                <input className="sv-input" placeholder="Ya khud likhein (e.g. Class 10 - UP Board)" value={profileForm.class_or_board} onChange={(e) => setProfileForm((f) => ({ ...f, class_or_board: e.target.value }))} required />
+                <input className="sv-input" placeholder="Ya khud likhein (e.g. Class 10 - UP Board)" value={profileForm.class_or_board} onChange={(e) => setProfileForm((f) => ({ ...f, class_or_board: e.target.value, selected_exam: e.target.value.startsWith("Class") ? "Board Exam" : f.selected_exam }))} required />
               </div>
-              <div>
-                <label className="sv-label">Target Exam / Goal</label>
-                <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
-                  {["Board Exam", "BPSC", "SSC CGL", "Railway", "NEET", "JEE", "UPSC"].map((opt) => (
-                    <button type="button" key={opt} className={`sv-btn sv-btn-sm ${profileForm.selected_exam === opt ? "sv-btn-primary" : ""}`} onClick={() => setProfileForm((f) => ({ ...f, selected_exam: opt }))}>{opt}</button>
-                  ))}
+              {!profileForm.class_or_board.toLowerCase().startsWith("class") && (
+                <div>
+                  <label className="sv-label">Target Exam / Goal</label>
+                  <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
+                    {["Board Exam", "BPSC", "SSC CGL", "Railway", "NEET", "JEE", "UPSC"].map((opt) => (
+                      <button type="button" key={opt} className={`sv-btn sv-btn-sm ${profileForm.selected_exam === opt ? "sv-btn-primary" : ""}`} onClick={() => setProfileForm((f) => ({ ...f, selected_exam: opt }))}>{opt}</button>
+                    ))}
+                  </div>
+                  <input className="sv-input" placeholder="Target exam likhein" value={profileForm.selected_exam} onChange={(e) => setProfileForm((f) => ({ ...f, selected_exam: e.target.value }))} required />
                 </div>
-                <input className="sv-input" placeholder="Target exam likhein" value={profileForm.selected_exam} onChange={(e) => setProfileForm((f) => ({ ...f, selected_exam: e.target.value }))} required />
-              </div>
+              )}
               <div>
                 <label className="sv-label">Subjects Choose Karein</label>
                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>

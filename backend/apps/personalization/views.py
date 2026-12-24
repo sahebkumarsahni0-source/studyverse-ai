@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import Counter
 
 from django.shortcuts import get_object_or_404
+from django.utils.dateparse import parse_date
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAdminUser, IsAuthenticated
 
@@ -35,7 +36,7 @@ def _serialize_profile(p) -> dict:
         "daily_study_minutes": p.daily_study_minutes,
         "selected_exam": p.selected_exam,
         "class_or_board": p.class_or_board,
-        "selected_subjects": p.selected_subjects_json,
+       "exam_date": p.exam_date.isoformat() if hasattr(p.exam_date, "isoformat") else (p.exam_date or None),
         "exam_date": p.exam_date.isoformat() if p.exam_date else None,
         "estimated_learning_speed": p.estimated_learning_speed,
         "learning_speed_score": str(p.learning_speed_score),
@@ -52,9 +53,12 @@ def _serialize_profile(p) -> dict:
 def profile_view(request):
     profile = get_or_create_profile(request.user)
     if request.method == "PATCH":
-        for field in ("selected_exam", "class_or_board", "daily_study_minutes", "personalization_enabled", "exam_date"):
+        for field in ("selected_exam", "class_or_board", "daily_study_minutes", "personalization_enabled"):
             if field in request.data:
                 setattr(profile, field, request.data[field])
+        if "exam_date" in request.data:
+            raw_date = request.data["exam_date"]
+            profile.exam_date = parse_date(raw_date) if isinstance(raw_date, str) and raw_date.strip() else (raw_date or None)
         if "selected_subjects" in request.data and isinstance(request.data["selected_subjects"], list):
             profile.selected_subjects_json = request.data["selected_subjects"]
         profile.save()
@@ -65,7 +69,6 @@ def profile_view(request):
             snapshot_json=_serialize_profile(profile),
         )
     return api_response(_serialize_profile(profile))
-
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])
