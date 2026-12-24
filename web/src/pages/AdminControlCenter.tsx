@@ -393,7 +393,7 @@ export const AdminControlCenter: React.FC = () => {
                         ))}
                       </div>
                     ) : (
-                      <TelemetryGrid data={providerQuotas && typeof providerQuotas === "object" ? (providerQuotas as Record<string, unknown>) : {}} emptyMessage="No provider quota limits configured yet." />
+                      <TelemetryGrid data={providerQuotas && typeof providerQuotas === "object" ? ((providerQuotas as unknown as Record<string, unknown>)) : {}} emptyMessage="No provider quota limits configured yet." />
                     )}
                   </div>
                 </div>

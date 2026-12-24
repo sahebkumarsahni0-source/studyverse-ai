@@ -122,7 +122,7 @@ export const StudentPortal: React.FC<StudentPortalProps> = ({ user, onLogout, th
     selected_exam: "",
     class_or_board: "",
     selected_subjects: [] as string[],
-    preferred_language: user.preferred_language || "hi",
+    preferred_language: (user as any).preferred_language || "hi",
     daily_study_minutes: 120,
     exam_date: "",
   });
