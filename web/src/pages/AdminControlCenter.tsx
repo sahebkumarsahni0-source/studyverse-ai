@@ -1,0 +1,531 @@
+import React, { useEffect, useState } from "react";
+import { api } from "../api/client";
+import {
+  IconChart,
+  IconCheck,
+  IconCreditCard,
+  IconDatabase,
+  IconFileText,
+  IconKey,
+  IconSearch,
+  IconSettings,
+  IconShield,
+  IconSparkles,
+  IconTrophy,
+  IconUsers,
+} from "../components/Icons";
+import { EmptyState, SectionHeader, StatCard } from "../components/UIPrimitives";
+
+type AdminSection =
+  | "overview"
+  | "api_manager"
+  | "ai_providers"
+  | "knowledge_db"
+  | "pdf_manager"
+  | "live_search"
+  | "users"
+  | "exams"
+  | "content"
+  | "payments"
+  | "security"
+  | "settings";
+
+const ADMIN_NAV: Array<{ id: AdminSection; label: string; icon: React.ReactNode }> = [
+  { id: "overview", label: "Dashboard Analytics", icon: <IconChart size={16} /> },
+  { id: "api_manager", label: "Centralized API Manager", icon: <IconKey size={16} /> },
+  { id: "ai_providers", label: "AI Provider Manager", icon: <IconSparkles size={16} /> },
+  { id: "knowledge_db", label: "Knowledge DB Manager", icon: <IconDatabase size={16} /> },
+  { id: "pdf_manager", label: "PDF Processing Manager", icon: <IconFileText size={16} /> },
+  { id: "live_search", label: "Live Search & Sources", icon: <IconSearch size={16} /> },
+  { id: "users", label: "User Management", icon: <IconUsers size={16} /> },
+  { id: "exams", label: "Exam Management", icon: <IconTrophy size={16} /> },
+  { id: "content", label: "Content Verification", icon: <IconCheck size={16} /> },
+  { id: "payments", label: "Payments & Payouts", icon: <IconCreditCard size={16} /> },
+  { id: "security", label: "Security & Audit Logs", icon: <IconShield size={16} /> },
+  { id: "settings", label: "System Settings", icon: <IconSettings size={16} /> },
+];
+
+const fmtLabel = (k: string) => k.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+const fmtVal = (v: unknown): string => {
+  if (v === null || v === undefined || v === "") return "—";
+  if (typeof v === "boolean") return v ? "Yes" : "No";
+  if (typeof v === "number") return String(v);
+  if (typeof v === "string") return v.replace(/_/g, " ");
+  if (Array.isArray(v)) return v.length ? v.map((x) => (typeof x === "object" && x ? String((x as Record<string, unknown>).name || (x as Record<string, unknown>).slug || (x as Record<string, unknown>).title || "—") : String(x))).join(", ") : "None";
+  return Object.entries(v as Record<string, unknown>).length
+    ? Object.entries(v as Record<string, unknown>).map(([sk, sv]) => `${fmtLabel(sk)}: ${fmtVal(sv)}`).join(" · ")
+    : "None";
+};
+
+const TelemetryGrid: React.FC<{ data: Record<string, unknown>; emptyMessage: string }> = ({ data, emptyMessage }) => {
+  const entries = Object.entries(data || {});
+  if (!entries.length) {
+    return <p style={{ margin: 0, fontSize: 13, color: "var(--sv-text-muted)" }}>{emptyMessage}</p>;
+  }
+  return (
+    <div className="sv-grid-3" style={{ gap: 10 }}>
+      {entries.map(([k, v]) => (
+        <div key={k} className="sv-card-subtle" style={{ padding: 12 }}>
+          <div style={{ fontSize: 11, color: "var(--sv-text-muted)", marginBottom: 4 }}>{fmtLabel(k)}</div>
+          <div style={{ fontSize: 13.5, fontWeight: 600, overflowWrap: "anywhere" }}>{fmtVal(v)}</div>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+export const AdminControlCenter: React.FC = () => {
+  const [section, setSection] = useState<AdminSection>("overview");
+  const [overview, setOverview] = useState<Record<string, unknown>>({});
+  const [kb, setKb] = useState<Record<string, unknown>>({});
+  const [sources, setSources] = useState<Array<Record<string, unknown>>>([]);
+  const [docs, setDocs] = useState<Array<Record<string, unknown>>>([]);
+  const [pdfQuestions, setPdfQuestions] = useState<Array<Record<string, any>>>([]);
+  const [providers, setProviders] = useState<Array<{ slug: string; name: string; category?: string; adapter_implemented?: boolean }>>([]);
+  const [integrations, setIntegrations] = useState<Array<Record<string, any>>>([]);
+  const [health, setHealth] = useState<Record<string, any>>({});
+  const [examRows, setExamRows] = useState<Array<Record<string, any>>>([]);
+  const [selectedExamForSyllabus, setSelectedExamForSyllabus] = useState("");
+  const [syllabusVersions, setSyllabusVersions] = useState<Array<Record<string, any>>>([]);
+  const [newExam, setNewExam] = useState({ name: "", slug: "", category_slug: "", authority_code: "" });
+  const [verificationRows, setVerificationRows] = useState<Array<Record<string, any>>>([]);
+  const [adminLoadError, setAdminLoadError] = useState("");
+  const [aiUsage, setAiUsage] = useState<Record<string, any>>({});
+  const [providerQuotas, setProviderQuotas] = useState<Array<Record<string, any>>>([]);
+  const [quotaDrafts, setQuotaDrafts] = useState<Record<string, { enabled: boolean; daily: number; minute: number; freeTierVerified: boolean }>>({});
+  const [integrationActionMsg, setIntegrationActionMsg] = useState("");
+  const [integrationActionBusy, setIntegrationActionBusy] = useState<string | null>(null);
+  const [adminUsers, setAdminUsers] = useState<Array<Record<string, any>>>([]);
+  const [adminKnowledgeItems, setAdminKnowledgeItems] = useState<Array<Record<string, any>>>([]);
+  const [knowledgeDrafts, setKnowledgeDrafts] = useState<Record<string, { title: string; question_text: string; explanation: string }>>({});
+  const [knowledgeTitle, setKnowledgeTitle] = useState("");
+  const [knowledgeQuestion, setKnowledgeQuestion] = useState("");
+  const [knowledgeExplanation, setKnowledgeExplanation] = useState("");
+  const [paymentOrders, setPaymentOrders] = useState<Array<Record<string, any>>>([]);
+  const [featureFlags, setFeatureFlags] = useState<Array<Record<string, any>>>([]);
+  const [userStateDrafts, setUserStateDrafts] = useState<Record<string, string>>({});
+  const [adminMutationMsg, setAdminMutationMsg] = useState("");
+
+  // Save API Key Form
+  const [providerSlug, setProviderSlug] = useState("google-gemini");
+  const [displayName, setDisplayName] = useState("Gemini Primary");
+  const [apiKey, setApiKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [saveMsg, setSaveMsg] = useState<{ type: "success" | "warn" | "error"; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    Promise.allSettled([
+      api.adminOverview(),
+      api.knowledgeOverview(),
+      api.ingestionSources(),
+      api.pdfDocuments(),
+      api.get<{ questions: Array<Record<string, any>> }>("/api/v1/pdf/admin/extracted-questions/"),
+      api.get<{ providers: Array<{ slug: string; name: string; category?: string; adapter_implemented?: boolean }> }>("/api/v1/integrations/providers/"),
+      api.get<{ integrations: Array<Record<string, any>> }>("/api/v1/integrations/"),
+      api.get<Record<string, any>>("/api/v1/ai-core/usage-summary/"),
+      api.get<Record<string, any>>("/api/v1/ai-core/quotas/"),
+    ]).then(([ov, k, src, pdf, pdfq, prv, cfg, usage, quotas]) => {
+      if (ov.status === "fulfilled" && ov.value.success) setOverview(ov.value.data || {});
+      if (k.status === "fulfilled" && k.value.success) setKb(k.value.data || {});
+      if (src.status === "fulfilled" && src.value.success) setSources(src.value.data?.sources || []);
+      if (pdf.status === "fulfilled" && pdf.value.success) setDocs(pdf.value.data?.documents || []);
+      if (pdfq.status === "fulfilled" && pdfq.value.success) setPdfQuestions(pdfq.value.data?.questions || []);
+      if (prv.status === "fulfilled" && prv.value.success) {
+        const registry = prv.value.data?.providers || [];
+        setProviders(registry);
+        if (registry.length && !registry.some((p) => p.slug === providerSlug)) setProviderSlug(registry[0].slug);
+      }
+      if (cfg.status === "fulfilled" && cfg.value.success) setIntegrations(cfg.value.data?.integrations || []);
+      if (usage.status === "fulfilled" && usage.value.success) setAiUsage(usage.value.data || {});
+      if (quotas.status === "fulfilled" && quotas.value.success) {
+        const rows = quotas.value.data?.quotas || [];
+        setProviderQuotas(rows);
+        setQuotaDrafts(Object.fromEntries(rows.map((q:Record<string, any>) => [q.provider_slug, { enabled: Boolean(q.is_enabled), daily: Number(q.daily_limit || 100), minute: Number(q.minute_limit || 10), freeTierVerified: Boolean(q.is_free_tier_only && !q.is_paid_provider) }])));
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    setAdminLoadError("");
+    if (section === "overview" || section === "security") {
+      api.get<Record<string, any>>("/api/v1/analytics/admin/health/").then(r => {
+        if (r.success) setHealth(r.data || {});
+        else setAdminLoadError(r.error?.message || "Admin health access denied or unavailable.");
+      }).catch(() => setAdminLoadError("Admin health endpoint unavailable."));
+    }
+    if (section === "exams") {
+      api.get<Record<string, any>>("/api/v1/exam-intelligence/exams/").then(r => {
+        if (r.success) setExamRows(r.data.exams || []);
+        else setAdminLoadError(r.error?.message || "Exam list unavailable.");
+      }).catch(() => setAdminLoadError("Exam intelligence API unavailable."));
+    }
+    if (section === "content") {
+      api.get<Record<string, any>>("/api/v1/exam-intelligence/admin/verification-queue/").then(r => {
+        if (r.success) setVerificationRows(r.data.queue || r.data.questions || r.data.items || []);
+        else setAdminLoadError(r.error?.message || "Verification queue unavailable.");
+      }).catch(() => setAdminLoadError("Verification queue API unavailable."));
+    }
+    if (section === "knowledge_db") api.get<Record<string, any>>("/api/v1/knowledge/admin/items/").then(r => { if (r.success) { const items = r.data.items || []; setAdminKnowledgeItems(items); setKnowledgeDrafts(Object.fromEntries(items.map((item:Record<string, any>) => [String(item.id), { title: String(item.title || ""), question_text: String(item.question_text || ""), explanation: String(item.explanation || "") }]))); } else setAdminLoadError(r.error?.message || "Knowledge database unavailable."); }).catch(() => setAdminLoadError("Knowledge database API unavailable."));
+    if (section === "users") api.get<Record<string, any>>("/api/v1/admin-center/users/").then(r => { if (r.success) setAdminUsers(r.data.users || []); else setAdminLoadError(r.error?.message || "User directory unavailable."); }).catch(() => setAdminLoadError("User management API unavailable."));
+    if (section === "payments") api.get<Record<string, any>>("/api/v1/admin-center/payments/").then(r => { if (r.success) setPaymentOrders(r.data.orders || []); else setAdminLoadError(r.error?.message || "Payment ledger unavailable."); }).catch(() => setAdminLoadError("Payment management API unavailable."));
+    if (section === "settings") api.get<Record<string, any>>("/api/v1/admin-center/feature-flags/").then(r => { if (r.success) setFeatureFlags(r.data.flags || []); else setAdminLoadError(r.error?.message || "Feature flags unavailable."); }).catch(() => setAdminLoadError("Feature flag API unavailable."));
+  }, [section]);
+
+  const createKnowledgeItem = async (e: React.FormEvent) => {
+    e.preventDefault(); setAdminMutationMsg("");
+    const result = await api.post<Record<string, any>>("/api/v1/knowledge/admin/items/", {
+      title: knowledgeTitle.trim(), question_text: knowledgeQuestion.trim(), explanation: knowledgeExplanation.trim(),
+      content_origin: "ai_generated", verification_status: "draft", language: "hi",
+    });
+    if (!result.success) { setAdminMutationMsg(result.error?.message || "Knowledge item could not be saved."); return; }
+    setKnowledgeTitle(""); setKnowledgeQuestion(""); setKnowledgeExplanation("");
+    const refreshed = await api.get<Record<string, any>>("/api/v1/knowledge/admin/items/");
+    if (refreshed.success) { const items = refreshed.data.items || []; setAdminKnowledgeItems(items); setKnowledgeDrafts(Object.fromEntries(items.map((item:Record<string, any>) => [String(item.id), { title: String(item.title || ""), question_text: String(item.question_text || ""), explanation: String(item.explanation || "") }]))); }
+    setAdminMutationMsg("Draft saved in the knowledge database. It is not published or presented as verified.");
+  };
+  const saveKnowledgeItem = async (itemId: string) => {
+    const draft = knowledgeDrafts[itemId]; if (!draft) return;
+    const result = await api.patch<Record<string, any>>(`/api/v1/knowledge/admin/items/${itemId}/`, { ...draft, change_reason: "Admin content correction" });
+    if (!result.success) { setAdminMutationMsg(result.error?.message || "Knowledge record update failed."); return; }
+    setAdminMutationMsg("Knowledge record updated, versioned and queued for re-indexing.");
+    const refreshed = await api.get<Record<string, any>>("/api/v1/knowledge/admin/items/");
+    if (refreshed.success) setAdminKnowledgeItems(refreshed.data.items || []);
+  };
+
+  const verifyQuestion = async (question: Record<string, any>, status: "verified" | "rejected") => {
+    setAdminMutationMsg("");
+    const result = await api.post<Record<string, any>>(`/api/v1/exam-intelligence/admin/questions/${String(question.id)}/verify/`, {
+      target_status: status,
+      official_paper_ref: String(question.pyq_source?.official_paper_ref || ""),
+      promote_to_verified_pyq: false,
+    });
+    if (!result.success) { setAdminMutationMsg(result.error?.message || "Question verification failed."); return; }
+    setVerificationRows((rows) => rows.filter((q) => q.id !== question.id));
+    setAdminMutationMsg(`Question status changed to ${status}.`);
+  };
+
+  const saveProviderQuota = async (providerSlugValue: string) => {
+    const draft = quotaDrafts[providerSlugValue] || { enabled: false, daily: 100, minute: 10 };
+    const result = await api.post<Record<string, any>>("/api/v1/ai-core/quotas/", {
+      provider_slug: providerSlugValue, is_enabled: Boolean(draft.enabled && draft.freeTierVerified),
+      is_paid_provider: !draft.freeTierVerified, is_free_tier_only: Boolean(draft.freeTierVerified), allow_paid_auto_enable: false,
+      daily_request_limit: Math.max(1, Math.min(100000, Math.floor(draft.daily))),
+      minute_request_limit: Math.max(1, Math.min(1000, Math.floor(draft.minute))),
+    });
+    if (!result.success) { setIntegrationActionMsg(result.error?.message || "Quota update failed."); return; }
+    setProviderQuotas((rows) => [...rows.filter((q) => q.provider_slug !== providerSlugValue), result.data]);
+    setIntegrationActionMsg(`Free-tier quota saved for ${providerSlugValue}. Paid auto-fallback remains locked.`);
+  };
+
+  const publishPdfQuestion = async (questionId: string) => {
+    setAdminMutationMsg("");
+    const result = await api.post<Record<string, any>>(`/api/v1/pdf/admin/questions/${questionId}/publish/`, {
+      content_origin: "teacher_verified", verification_status: "source_verified",
+    });
+    if (!result.success) { setAdminMutationMsg(result.error?.message || "PDF question publish failed."); return; }
+    setPdfQuestions((rows) => rows.filter((q) => q.id !== questionId));
+    setAdminMutationMsg("Reviewed PDF question was published into the Knowledge DB with its source document/page provenance.");
+  };
+
+  const createExam = async (e: React.FormEvent) => {
+    e.preventDefault(); setAdminMutationMsg("");
+    const result = await api.post<Record<string, any>>("/api/v1/exam-intelligence/admin/exams/", newExam);
+    if (!result.success) { setAdminMutationMsg(result.error?.message || "Exam creation failed."); return; }
+    setNewExam({ name: "", slug: "", category_slug: "", authority_code: "" });
+    const refreshed = await api.get<Record<string, any>>("/api/v1/exam-intelligence/exams/");
+    if (refreshed.success) setExamRows(refreshed.data.exams || []);
+    setAdminMutationMsg("Exam record created in the backend. Syllabus still requires verified version data and approval.");
+  };
+  const loadSyllabusVersions = async () => {
+    if (!selectedExamForSyllabus) return;
+    const result = await api.get<Record<string, any>>(`/api/v1/exam-intelligence/exams/${encodeURIComponent(selectedExamForSyllabus)}/versions/`);
+    if (result.success) setSyllabusVersions(result.data.versions || []);
+    else setAdminMutationMsg(result.error?.message || "Syllabus versions unavailable.");
+  };
+  const approveSyllabus = async (versionId: string) => {
+    const result = await api.post<Record<string, any>>(`/api/v1/exam-intelligence/admin/syllabus/${versionId}/approve/`, {});
+    if (!result.success) { setAdminMutationMsg(result.error?.message || "Syllabus approval failed."); return; }
+    setAdminMutationMsg("Syllabus version approved and locked by the backend.");
+    await loadSyllabusVersions();
+  };
+  const toggleSource = async (sourceId: string) => {
+    const result = await api.post<Record<string, any>>(`/api/v1/ingestion/admin/sources/${sourceId}/toggle/`, {});
+    if (!result.success) { setAdminMutationMsg(result.error?.message || "Source status update failed."); return; }
+    setSources((rows) => rows.map((row) => row.id === sourceId ? { ...row, is_enabled: result.data.is_enabled } : row));
+    setAdminMutationMsg("Official source status updated by backend.");
+  };
+
+  const saveUserState = async (userId: string) => {
+    const account_state = userStateDrafts[userId]; if (!account_state) return;
+    setAdminMutationMsg("");
+    const result = await api.patch<Record<string, any>>(`/api/v1/admin-center/users/${userId}/state/`, { account_state });
+    if (!result.success) { setAdminMutationMsg(result.error?.message || "Account state update failed."); return; }
+    setAdminUsers((rows) => rows.map((u) => u.id === userId ? { ...u, account_state: result.data.account_state, is_active: result.data.is_active } : u));
+    setUserStateDrafts((drafts) => { const next = { ...drafts }; delete next[userId]; return next; });
+    setAdminMutationMsg("Account state updated and recorded in audit log.");
+  };
+  const toggleFeatureFlag = async (flag: Record<string, any>) => {
+    setAdminMutationMsg("");
+    const result = await api.patch<Record<string, any>>(`/api/v1/admin-center/feature-flags/${String(flag.id)}/`, { is_enabled: !flag.is_enabled });
+    if (!result.success) { setAdminMutationMsg(result.error?.message || "Feature flag update failed."); return; }
+    setFeatureFlags((rows) => rows.map((f) => f.id === flag.id ? { ...f, is_enabled: result.data.is_enabled } : f));
+    setAdminMutationMsg("Feature flag updated and recorded in audit log.");
+  };
+
+  const runIntegrationAction = async (id: string, action: "toggle" | "test") => {
+    setIntegrationActionBusy(`${id}:${action}`);
+    setIntegrationActionMsg("");
+    try {
+      const result = action === "toggle"
+        ? await api.post<Record<string, any>>(`/api/v1/integrations/${id}/toggle/`)
+        : await api.post<Record<string, any>>(`/api/v1/integrations/${id}/test/`);
+      if (!result.success) {
+        setIntegrationActionMsg(result.error?.message || `Provider ${action} failed.`);
+        return;
+      }
+      if (action === "test") {
+        const d = result.data || {};
+        setIntegrationActionMsg(`Connection test: ${String(d.status || "unknown")} — ${String(d.message || d.error_code || "No additional details")}`);
+      } else {
+        setIntegrationActionMsg("Provider enabled state updated by backend.");
+      }
+      const refreshed = await api.get<{ integrations: Array<Record<string, any>> }>("/api/v1/integrations/");
+      if (refreshed.success) setIntegrations(refreshed.data?.integrations || []);
+    } catch {
+      setIntegrationActionMsg("Integration service is unreachable. No local state was changed.");
+    } finally {
+      setIntegrationActionBusy(null);
+    }
+  };
+
+  const handleSaveKey = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSaving(true);
+    setSaveMsg(null);
+    try {
+      const res = await api.post("/api/v1/integrations/", {
+        name: displayName.trim(),
+        provider: providerSlug,
+        environment: "production",
+        api_key: apiKey,
+        endpoint_url: baseUrl.trim(),
+        is_enabled: false,
+        is_primary: false,
+      });
+      if (res.success) {
+        setSaveMsg({ type: "success", text: `Encrypted key saved in DB for ${providerSlug}! Never stored in source code.` });
+        setApiKey("");
+        const refreshed = await api.get<{ integrations: Array<Record<string, any>> }>("/api/v1/integrations/");
+        if (refreshed.success) setIntegrations(refreshed.data?.integrations || []);
+      } else {
+        setSaveMsg({ type: "warn", text: res.error?.message || "Admin login required to save encrypted API keys." });
+      }
+    } catch {
+      setSaveMsg({ type: "error", text: "Backend server unreachable. Verify Django is running on port 8000." });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className="sv-layout-sidebar sv-fade-in">
+      {/* Dark SaaS Sidebar */}
+      <aside className="sv-sidebar sv-sidebar-dark">
+        <div style={{ padding: "8px 12px 12px", borderBottom: "1px solid #1E293B", marginBottom: 8 }}>
+          <div style={{ fontWeight: 800, fontSize: 13.5, color: "#FFFFFF" }}>Admin Control Center</div>
+          <div style={{ fontSize: 11.5, color: "#5EEAD4" }}>SaaS Vault • Encrypted</div>
+        </div>
+        {ADMIN_NAV.map((it) => (
+          <button
+            key={it.id}
+            className={`sv-sidebar-item ${section === it.id ? "active" : ""}`}
+            onClick={() => setSection(it.id)}
+          >
+            {it.icon}
+            <span>{it.label}</span>
+          </button>
+        ))}
+      </aside>
+
+      {/* Main Admin Workspace */}
+      <main className="sv-grid" style={{ gap: 18 }}>
+        {section === "overview" && (
+          <>
+            <div style={{ background: "var(--sv-navy)", color: "#FFF", borderRadius: "var(--sv-radius-xl)", padding: "24px 28px", display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 12 }}>
+              <div>
+                <span className="sv-badge" style={{ background: "rgba(139,92,246,0.22)", color: "#C4B5FD", marginBottom: 8 }}>Control Plane</span>
+                <h2 style={{ fontSize: 24, color: "#FFFFFF" }}>Platform Overview &amp; Health</h2>
+                <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "#94A3B8" }}>Zero hardcoded secrets • Real PostgreSQL/Django API telemetry.</p>
+              </div>
+              <button className="sv-btn sv-btn-teal sv-btn-sm" onClick={() => setSection("api_manager")}>
+                + Add / Save API Key
+              </button>
+            </div>
+            <div className="sv-grid-4">
+              <StatCard label="Registered Providers" value={providers.length} sub="Loaded from backend registry" icon={<IconSparkles size={18} />} accent="primary" />
+              <StatCard label="Official Sources" value={sources.length} sub="Hybrid search ingestion" icon={<IconSearch size={18} />} accent="teal" />
+              <StatCard label="PDF Documents" value={docs.length} sub="Page-wise OCR pipeline" icon={<IconFileText size={18} />} accent="blue" />
+              <StatCard label="Knowledge Records" value={Number((kb as { total_records?: number }).total_records ?? 0)} sub="Verified RAG database" icon={<IconDatabase size={18} />} accent="amber" />
+            </div>
+            <div className="sv-card">
+              <SectionHeader title="Backend Status Snapshot" subtitle="Live response from /api/v1/admin-center/overview/" />
+              <TelemetryGrid data={overview as Record<string, unknown>} emptyMessage="Log in as Django Superuser (admin) to view live platform telemetry." />
+              <div style={{ marginTop: 18 }}>
+                <SectionHeader title="Parts A–F Health Snapshot" subtitle="Secret-free backend status" />
+                <TelemetryGrid data={health as Record<string, unknown>} emptyMessage="Health snapshot loads for staff/superusers." />
+              </div>
+              <div style={{ marginTop: 18 }}>
+                <SectionHeader title="AI Usage & Zero-Cost Guardrails" subtitle="Provider usage counters and quota status" />
+                <div className="sv-grid-2" style={{ gap: 12 }}>
+                  <div className="sv-card-subtle">
+                    <div style={{ fontSize: 12, fontWeight: 700, color: "var(--sv-text-muted)", marginBottom: 8 }}>AI Usage Summary</div>
+                    <TelemetryGrid data={aiUsage as Record<string, unknown>} emptyMessage="No AI usage recorded yet." />
+                  </div>
+                  <div className="sv-card-subtle">
+                    <div style={{ fontSize: 12, fontWeight: 700, color: "var(--sv-text-muted)", marginBottom: 8 }}>Provider Quotas</div>
+                    {Array.isArray(providerQuotas) && providerQuotas.length ? (
+                      <div className="sv-grid" style={{ gap: 6 }}>
+                        {providerQuotas.map((q, idx) => (
+                          <div key={idx} style={{ fontSize: 13, borderBottom: "1px solid var(--sv-border)", paddingBottom: 4 }}>
+                            {fmtVal(q)}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <TelemetryGrid data={providerQuotas && typeof providerQuotas === "object" ? (providerQuotas as Record<string, unknown>) : {}} emptyMessage="No provider quota limits configured yet." />
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </>
+        )}
+
+        {(section === "api_manager" || section === "ai_providers") && (
+          <div className="sv-grid-2">
+            <div className="sv-card">
+              <SectionHeader title="+ Add / Save Encrypted API Key" subtitle="Supports Gemini, OpenAI, Claude, or any Custom OpenAI-Compatible API" badge="Admin Vault" />
+              <form onSubmit={handleSaveKey} className="sv-grid" style={{ gap: 12 }}>
+                <div>
+                  <label className="sv-label">Provider</label>
+                  <select className="sv-select" value={providerSlug} onChange={(e) => setProviderSlug(e.target.value)} required disabled={!providers.length}>
+                    {providers.map((p) => <option key={p.slug} value={p.slug}>{p.name} ({p.slug})</option>)}
+                  </select>
+                  {!providers.length && <small className="sv-text-muted">Provider registry unavailable. Seed registered providers and reload this page.</small>}
+                </div>
+                <div>
+                  <label className="sv-label">Display Name</label>
+                  <input className="sv-input" value={displayName} onChange={(e) => setDisplayName(e.target.value)} required />
+                </div>
+                <div>
+                  <label className="sv-label">API Key (Encrypted in DB via INTEGRATION_MASTER_KEY)</label>
+                  <input className="sv-input" type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="sk-... / AIza..." required />
+                </div>
+                <div>
+                  <label className="sv-label">Custom Base URL (Optional)</label>
+                  <input className="sv-input" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="https://api.example.com/v1" />
+                </div>
+                {saveMsg && <div className={`sv-alert sv-alert-${saveMsg.type}`}>{saveMsg.text}</div>}
+                <small className="sv-text-muted">New configurations are saved disabled. Enable them separately only after testing and explicit approval.</small>
+                <button className="sv-btn sv-btn-primary" type="submit" disabled={saving || !providers.length || !apiKey.trim()}>
+                  {saving ? "Encrypting & Saving..." : "Save API Configuration"}
+                </button>
+              </form>
+            </div>
+            <div className="sv-card">
+              <SectionHeader title="Registered Provider Adapters" subtitle="Zero code edit required to switch providers" />
+              {providers.length > 0 ? (
+                <div className="sv-grid" style={{ gap: 8, maxHeight: 380, overflowY: "auto" }}>
+                  {providers.map((p) => (
+                    <div key={p.slug} className="sv-card-subtle" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px" }}>
+                      <div>
+                        <strong style={{ fontSize: 13.5 }}>{p.name}</strong>
+                        <div style={{ fontSize: 11.5, color: "var(--sv-text-muted)" }}>{p.slug}</div>
+                      </div>
+                      <span className={`sv-badge ${p.adapter_implemented ? "sv-badge-teal" : "sv-badge-neutral"}`}>{p.adapter_implemented ? "Implemented" : "Not implemented"}</span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <EmptyState icon={<IconKey size={22} />} title="Provider registry unavailable" description="No provider records were returned by the backend. Check admin permissions and run the provider registry seed command." />
+              )}
+              <div style={{marginTop:16}}>
+                <SectionHeader title="Saved Configurations" subtitle="Secrets are never displayed. New configurations remain disabled until explicitly enabled." />
+                {integrationActionMsg && <div className="sv-alert sv-alert-info">{integrationActionMsg}</div>}
+                {integrations.length ? integrations.map((item) => <div className="sv-card-subtle" key={String(item.id)} style={{marginBottom:8}}><strong>{String(item.name)}</strong><div style={{fontSize:12,color:"var(--sv-text-muted)"}}>{String(item.provider)} · {String(item.environment)} · {String(item.health_status || "unknown")}</div><span className={`sv-badge ${item.is_enabled ? "sv-badge-success" : "sv-badge-neutral"}`}>{item.is_enabled ? "Enabled" : "Disabled"}</span>{item.masked_secrets && <small style={{display:"block"}}>Saved credentials: {Object.keys(item.masked_secrets).join(", ") || "none"}</small>}<div style={{display:"flex",gap:8,marginTop:8,flexWrap:"wrap"}}><button className="sv-btn sv-btn-sm" disabled={integrationActionBusy !== null || !item.adapter_implemented} onClick={() => void runIntegrationAction(String(item.id),"test")}>{integrationActionBusy === `${item.id}:test` ? "Testing…" : "Test connection"}</button><button className="sv-btn sv-btn-sm" disabled={integrationActionBusy !== null || !item.adapter_implemented} onClick={() => void runIntegrationAction(String(item.id),"toggle")}>{integrationActionBusy === `${item.id}:toggle` ? "Updating…" : item.is_enabled ? "Disable" : "Enable"}</button></div>{!item.adapter_implemented && <small className="sv-text-muted">This provider has no implemented adapter and cannot be tested or enabled from this screen.</small>}</div>) : <EmptyState title="No saved configurations" description="Add a provider configuration above. Credentials are stored only by the backend." />}
+                <div style={{marginTop:18}}><SectionHeader title="Free-tier quota controls" subtitle="Unknown or paid plans stay blocked until the free-tier plan is explicitly verified. Paid auto-fallback is always locked here." />{providers.filter((p) => p.category === "ai_llm" || p.category === "ai_embedding").map((p)=>(<div className="sv-card-subtle" key={`quota-${p.slug}`} style={{marginBottom:8}}><strong>{p.name}</strong><div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap",marginTop:8}}><label style={{fontSize:12}}><input type="checkbox" checked={quotaDrafts[p.slug]?.freeTierVerified ?? false} onChange={e=>setQuotaDrafts(d=>({...d,[p.slug]:{enabled:d[p.slug]?.enabled ?? false,daily:d[p.slug]?.daily ?? 100,minute:d[p.slug]?.minute ?? 10,freeTierVerified:e.target.checked}}))}/> Verified free-tier plan</label><label style={{fontSize:12}}><input type="checkbox" checked={quotaDrafts[p.slug]?.enabled ?? false} disabled={!quotaDrafts[p.slug]?.freeTierVerified} onChange={e=>setQuotaDrafts(d=>({...d,[p.slug]:{enabled:e.target.checked,daily:d[p.slug]?.daily ?? 100,minute:d[p.slug]?.minute ?? 10,freeTierVerified:d[p.slug]?.freeTierVerified ?? false}}))}/> Enabled</label><label style={{fontSize:12}}>Daily limit <input className="sv-input" style={{width:90}} type="number" min={1} max={100000} value={quotaDrafts[p.slug]?.daily ?? 100} onChange={e=>setQuotaDrafts(d=>({...d,[p.slug]:{enabled:d[p.slug]?.enabled ?? false,daily:Number(e.target.value),minute:d[p.slug]?.minute ?? 10,freeTierVerified:d[p.slug]?.freeTierVerified ?? false}}))}/></label><label style={{fontSize:12}}>Per-minute <input className="sv-input" style={{width:90}} type="number" min={1} max={1000} value={quotaDrafts[p.slug]?.minute ?? 10} onChange={e=>setQuotaDrafts(d=>({...d,[p.slug]:{enabled:d[p.slug]?.enabled ?? false,daily:d[p.slug]?.daily ?? 100,minute:Number(e.target.value),freeTierVerified:d[p.slug]?.freeTierVerified ?? false}}))}/></label><button className="sv-btn sv-btn-sm" onClick={()=>void saveProviderQuota(p.slug)}>Save quota</button></div></div>))}</div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {section === "live_search" && (
+          <div className="sv-card">
+            <SectionHeader title="Official Sources & Live Search" subtitle="Managed via /api/v1/ingestion/admin/sources/" />
+            {sources.length > 0 ? (
+              <div className="sv-table-wrap">
+                <table className="sv-table">
+                  <thead><tr><th>Source</th><th>URL</th><th>Status</th></tr></thead>
+                  <tbody>
+                    {sources.map((s, i) => (
+                      <tr key={String(s.id ?? i)}>
+                        <td><strong>{String(s.name ?? "Source")}</strong></td>
+                        <td>{String(s.base_url ?? "—")}</td>
+                        <td><span className={`sv-badge ${s.is_enabled ? "sv-badge-success" : "sv-badge-neutral"}`}>{s.is_enabled ? "Enabled" : "Disabled"}</span> <button className="sv-btn sv-btn-sm" onClick={() => void toggleSource(String(s.id))}>{s.is_enabled ? "Disable" : "Enable"}</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <EmptyState icon={<IconSearch size={22} />} title="Sources not loaded" description="Log in as Admin to toggle official exam websites and search ingestion." />
+            )}
+          </div>
+        )}
+
+        {section === "pdf_manager" && (
+          <div className="sv-card">
+            <SectionHeader title="PDF Processing Manager" subtitle="Page-wise OCR status & extraction queue" />
+            {docs.length > 0 ? (
+              <div className="sv-table-wrap">
+                <table className="sv-table">
+                  <thead><tr><th>Document</th><th>Status</th><th>Pages</th></tr></thead>
+                  <tbody>
+                    {docs.map((d, i) => (
+                      <tr key={String(d.id ?? i)}>
+                        <td>{String(d.title ?? d.filename ?? "PDF")}</td>
+                        <td><span className="sv-badge sv-badge-primary">{String(d.status ?? "PENDING")}</span></td>
+                        <td>{String(d.total_pages ?? "—")}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
+              <EmptyState icon={<IconFileText size={22} />} title="No PDFs uploaded yet" description="No real PDF document records are currently available." />
+            )}
+            <div style={{marginTop:18}}><SectionHeader title="Extracted Question Review" subtitle="Only extracted records from stored PDF documents are listed." />{pdfQuestions.length ? pdfQuestions.map((q)=><div className="sv-card-subtle" key={String(q.id)} style={{marginBottom:8}}><strong>{String(q.document_title)} · Page {String(q.page_number)} · Q{String(q.question_index)}</strong><p>{String(q.question_text)}</p><small>{(q.quality_flags || []).join(", ")} {q.is_duplicate ? " · Duplicate flagged" : ""}</small><button className="sv-btn sv-btn-sm" style={{display:"block",marginTop:8}} disabled={Boolean(q.is_duplicate)} onClick={()=>void publishPdfQuestion(String(q.id))}>Publish to Knowledge DB</button></div>) : <EmptyState title="No extracted questions awaiting review" description="The queue is empty; no sample PDF questions are displayed."/>}</div>
+          </div>
+        )}
+
+        {["knowledge_db", "users", "exams", "content", "payments", "security", "settings"].includes(section) && (
+          <div className="sv-card">
+            <SectionHeader title={ADMIN_NAV.find((n) => n.id === section)?.label || "Module"} subtitle="Live backend-backed admin data; unavailable actions are not simulated." />
+            {adminLoadError && <div className="sv-alert sv-alert-warn">{adminLoadError}</div>}
+            {section === "knowledge_db" && <div className="sv-grid" style={{gap:16}}><form className="sv-card-subtle sv-grid" onSubmit={(e)=>void createKnowledgeItem(e)} style={{gap:10}}><strong>Add knowledge record (draft)</strong><input className="sv-input" value={knowledgeTitle} onChange={(e)=>setKnowledgeTitle(e.target.value)} placeholder="Title" required/><textarea className="sv-textarea" value={knowledgeQuestion} onChange={(e)=>setKnowledgeQuestion(e.target.value)} placeholder="Question / knowledge text" required/><textarea className="sv-textarea" value={knowledgeExplanation} onChange={(e)=>setKnowledgeExplanation(e.target.value)} placeholder="Explanation"/><small>New records are saved as AI-generated drafts. They are not published or labelled official PYQs.</small><button className="sv-btn sv-btn-primary" type="submit">Save draft to database</button></form><div className="sv-grid">{adminKnowledgeItems.length ? adminKnowledgeItems.map((item)=><div className="sv-card-subtle" key={String(item.id)} style={{marginBottom:8}}><p>{String(item.content_origin)} · {String(item.verification_status)} · {String(item.embedding_status)}</p><small>{String(item.exam || "No exam linked")} · {String(item.subject_name || "No subject")} · v{String(item.current_version)}</small><input className="sv-input" style={{marginTop:8}} value={knowledgeDrafts[String(item.id)]?.title ?? String(item.title || "")} onChange={e=>setKnowledgeDrafts(d=>({...d,[String(item.id)]:{title:e.target.value,question_text:d[String(item.id)]?.question_text ?? String(item.question_text || ""),explanation:d[String(item.id)]?.explanation ?? String(item.explanation || "")}}))}/><textarea className="sv-textarea" style={{marginTop:8}} value={knowledgeDrafts[String(item.id)]?.question_text ?? String(item.question_text || "")} onChange={e=>setKnowledgeDrafts(d=>({...d,[String(item.id)]:{title:d[String(item.id)]?.title ?? String(item.title || ""),question_text:e.target.value,explanation:d[String(item.id)]?.explanation ?? String(item.explanation || "")}}))}/><textarea className="sv-textarea" style={{marginTop:8}} value={knowledgeDrafts[String(item.id)]?.explanation ?? String(item.explanation || "")} onChange={e=>setKnowledgeDrafts(d=>({...d,[String(item.id)]:{title:d[String(item.id)]?.title ?? String(item.title || ""),question_text:d[String(item.id)]?.question_text ?? String(item.question_text || ""),explanation:e.target.value}}))}/><button className="sv-btn sv-btn-sm" style={{marginTop:8}} onClick={()=>void saveKnowledgeItem(String(item.id))}>Save version</button></div>) : <EmptyState title="No knowledge records" description="The database currently has no active records. No sample knowledge is inserted."/>}</div></div>}
+            {section === "exams" && <div className="sv-grid" style={{gap:16,marginBottom:18}}><form className="sv-card-subtle sv-grid" style={{gap:8}} onSubmit={(e)=>void createExam(e)}><strong>Create Exam Record</strong><input className="sv-input" placeholder="Exam name" value={newExam.name} onChange={e=>setNewExam(v=>({...v,name:e.target.value}))} required/><input className="sv-input" placeholder="Unique slug (e.g. bpsc)" value={newExam.slug} onChange={e=>setNewExam(v=>({...v,slug:e.target.value}))} required/><input className="sv-input" placeholder="Existing category slug" value={newExam.category_slug} onChange={e=>setNewExam(v=>({...v,category_slug:e.target.value}))} required/><input className="sv-input" placeholder="Existing authority code" value={newExam.authority_code} onChange={e=>setNewExam(v=>({...v,authority_code:e.target.value}))} required/><button className="sv-btn sv-btn-primary" type="submit">Create exam</button><small>Uses existing category and authority records. No syllabus or questions are invented.</small></form><div className="sv-card-subtle"><strong>Syllabus Versions & Approval</strong><select className="sv-select" value={selectedExamForSyllabus} onChange={e=>setSelectedExamForSyllabus(e.target.value)}><option value="">Choose exam</option>{examRows.map(e=><option key={String(e.slug)} value={String(e.slug)}>{String(e.name)}</option>)}</select><button className="sv-btn sv-btn-sm" style={{marginTop:8}} onClick={()=>void loadSyllabusVersions()} disabled={!selectedExamForSyllabus}>Load versions</button>{syllabusVersions.map(v=><div key={String(v.id)} style={{padding:10,borderBottom:"1px solid var(--sv-border)"}}><strong>Version {String(v.version_number)} · {String(v.label)}</strong><p style={{fontSize:12}}>{String(v.verification_status)} · {v.is_current?"Current":"Not current"} · {v.is_locked?"Locked":"Editable"}</p>{!v.is_locked && <button className="sv-btn sv-btn-sm" onClick={()=>void approveSyllabus(String(v.id))}>Approve & lock</button>}</div>)}</div></div>}
+            {section === "exams" && (examRows.length ? <div className="sv-table-wrap"><table className="sv-table"><thead><tr><th>Exam</th><th>Slug</th><th>Authority</th><th>Official Website</th></tr></thead><tbody>{examRows.map(e=><tr key={e.id}><td>{e.name}</td><td>{e.slug}</td><td>{e.authority}</td><td>{e.official_website ? <a href={e.official_website} target="_blank" rel="noreferrer">Open</a> : "—"}</td></tr>)}</tbody></table></div> : <EmptyState title="No active exams" description="Exam records are loaded from Exam Intelligence. Add and approve exams through the secured admin APIs." />)}
+            {section === "content" && (verificationRows.length ? <div className="sv-grid">{verificationRows.map((q,i)=><div className="sv-card-subtle" key={String(q.id||i)}><strong>{String(q.prompt_text||q.title||"Question")}</strong><p>{String(q.source_type||"")} · {String(q.verification_status||"")}</p><small>{String(q.source_url || q.pyq_source?.official_url || "No official source URL recorded")}</small><div style={{display:"flex",gap:8,marginTop:10}}><button className="sv-btn sv-btn-sm" onClick={()=>void verifyQuestion(q,"verified")}>Mark verified</button><button className="sv-btn sv-btn-sm" onClick={()=>void verifyQuestion(q,"rejected")}>Reject</button></div></div>)}</div> : <EmptyState title="Verification queue empty or unavailable" description="Only pending imported questions appear here. No placeholder questions are shown." />)}
+            {section === "security" && (Object.keys(health).length ? <TelemetryGrid data={health as Record<string, unknown>} emptyMessage="No health metrics returned." /> : <EmptyState icon={<IconShield size={22}/>} title="Health snapshot unavailable" description="Sign in with a Django staff/superuser account. The endpoint never returns provider secrets."/>)}
+            {adminMutationMsg && <div className="sv-alert sv-alert-info">{adminMutationMsg}</div>}
+            {section === "users" && (adminUsers.length ? <div className="sv-table-wrap"><table className="sv-table"><thead><tr><th>User</th><th>Roles</th><th>State</th><th>Change state</th></tr></thead><tbody>{adminUsers.map((u) => <tr key={String(u.id)}><td><strong>{String(u.full_name || "—")}</strong><br/><small>{String(u.email)}</small></td><td>{(u.roles || []).join(", ") || "—"}</td><td>{String(u.account_state)}</td><td><select className="sv-select" value={userStateDrafts[String(u.id)] ?? String(u.account_state)} onChange={(e) => setUserStateDrafts((d) => ({...d,[String(u.id)]:e.target.value}))}><option value="active">Active</option><option value="limited">Limited</option><option value="suspended">Suspended</option><option value="deactivated">Deactivated</option><option value="pending_verification">Pending verification</option></select><button className="sv-btn sv-btn-sm" style={{marginTop:6}} disabled={!userStateDrafts[String(u.id)] || userStateDrafts[String(u.id)] === String(u.account_state)} onClick={() => void saveUserState(String(u.id))}>Save state</button></td></tr>)}</tbody></table></div> : <EmptyState title="No users returned" description="The authorized user directory is empty or your account lacks admin permissions."/>)}
+            {section === "payments" && (paymentOrders.length ? <div className="sv-table-wrap"><table className="sv-table"><thead><tr><th>Order</th><th>Customer</th><th>Plan</th><th>Amount</th><th>Status</th><th>Verified</th><th>Created</th></tr></thead><tbody>{paymentOrders.map((o)=><tr key={String(o.id)}><td>{String(o.gateway_order_id || o.id)}</td><td>{String(o.email)}</td><td>{String(o.plan)}</td><td>₹{String(o.amount_inr)}</td><td>{String(o.status)}</td><td>{o.backend_verified ? "Yes" : "No"}</td><td>{String(o.created_at)}</td></tr>)}</tbody></table><small className="sv-text-muted">Payment records are read-only here; only verified gateway webhooks may change payment state.</small></div> : <EmptyState title="No payment orders" description="No real payment orders have been recorded. No sample transactions are shown."/>)}
+            {section === "settings" && (featureFlags.length ? <div className="sv-grid">{featureFlags.map((f)=><div className="sv-card-subtle" key={String(f.id)} style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center"}}><div><strong>{String(f.key)}</strong><p style={{margin:"4px 0",fontSize:12}}>{String(f.description || "")}</p><small>Rollout: {String(f.rollout_percentage)}%</small></div><button className="sv-btn sv-btn-sm" onClick={()=>void toggleFeatureFlag(f)}>{f.is_enabled ? "Disable" : "Enable"}</button></div>)}</div> : <EmptyState title="No feature flags configured" description="Feature flags are loaded from the backend. No defaults or fake settings are shown."/>)}
+            {!["knowledge_db","exams","content","security","users","payments","settings"].includes(section) && <EmptyState icon={<IconShield size={22}/>} title="This admin module needs additional implementation" description={`The ${section.replace("_"," ")} module has no complete admin workflow yet. It is not presented as working.`}/>}
+          </div>
+        )}
+      </main>
+    </div>
+  );
+};

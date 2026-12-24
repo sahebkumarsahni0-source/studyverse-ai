@@ -1,0 +1,35 @@
+# Environment & secrets (NEVER commit real credentials)
+.env
+.env.*
+!.env.example
+!env/*.example
+*.pem
+*.key
+*.pfx
+secrets/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.sqlite3
+
+# Node / Web / Android
+node_modules/
+dist/
+build/
+.expo/
+android/.gradle/
+
+# Local media / uploads / backups
+media/
+backups/
+*.zip
+*.log
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+.vscode/*.log
