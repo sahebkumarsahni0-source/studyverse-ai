@@ -189,3 +189,42 @@ def razorpay_webhook_view(request):
     evt.processed = True
     evt.save(update_fields=["processed", "updated_at"])
     return api_response({"processed": True})
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def admin_live_class_enrollments(request):
+    """Admin-only list of students who unlocked the ₹2,999 VIP Live Class Batch."""
+    from apps.accounts.models import UserRole
+    is_admin = request.user.is_staff or request.user.is_superuser or UserRole.objects.filter(
+        user=request.user, role__in=("super_admin", "admin")
+    ).exists()
+    if not is_admin:
+        return api_response(None, success=False, error_code="FORBIDDEN", error_message="Admin access required.", status_code=403)
+
+    from apps.personalization.models import StudentLearningProfile
+    now = timezone.now()
+    subs = (
+        Subscription.objects.select_related("user", "plan")
+        .filter(status="active", ends_at__gt=now, plan__price_inr__gte=2999)
+        .order_by("-starts_at")
+    )
+    rows = []
+    for sub in subs:
+        u = sub.user
+        prof = StudentLearningProfile.objects.filter(user=u).first()
+        rows.append({
+            "student_name": u.full_name or u.email,
+            "email": u.email,
+            "phone": getattr(u, "phone", "") or "",
+            "plan_slug": sub.plan.slug,
+            "plan_name": sub.plan.name,
+            "price_inr": str(sub.plan.price_inr),
+            "selected_state": getattr(prof, "selected_state", "") if prof else "",
+            "target_exam": getattr(prof, "target_exam", "") if prof else "",
+            "class_level": getattr(prof, "class_level", "") if prof else "",
+            "subjects": getattr(prof, "subjects", []) if prof else [],
+            "started_at": sub.starts_at.isoformat() if sub.starts_at else None,
+            "ends_at": sub.ends_at.isoformat() if sub.ends_at else None,
+        })
+    return api_response({"total_enrolled": len(rows), "enrollments": rows})

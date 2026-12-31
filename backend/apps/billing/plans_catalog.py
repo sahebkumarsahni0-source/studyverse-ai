@@ -199,6 +199,24 @@ PLAN_CATALOG = [
             "badge": "VIP TOPPER",
         },
     },
+    {
+        "slug": "live-class-2999",
+        "name": "VIP Private Live Class Batch",
+        "price_inr": Decimal("2999.00"),
+        "duration_days": 90,
+        "quotas_json": {
+            "daily_ai_tickets": 120,
+            "monthly_ai_tickets": 3600,
+            "max_output_tokens": 750,
+            "api_cost_ceiling_inr": 250,
+            "mock_tests_per_week": 300,
+            "scoped_pdfs": True,
+            "topper_coach": True,
+            "includes_live_class": True,
+            "tagline": "Private Live Class • Daily 1-by-1 Subject VVI Q&A + Direct Teacher Contact",
+            "badge": "VIP LIVE",
+        },
+    },
 ]
 
 
@@ -255,6 +273,7 @@ def get_user_ticket_status(user) -> dict:
         "plan_name": plan.name,
         "price_inr": str(plan.price_inr),
         "is_paid": plan.price_inr > 0,
+        "has_live_class": bool(quotas.get("includes_live_class", False)) or plan.price_inr >= Decimal("2999.00"),
         "ends_at": sub.ends_at.isoformat() if sub and sub.ends_at else None,
         "daily_ai_tickets_limit": daily_limit,
         "daily_ai_tickets_used": used_today,

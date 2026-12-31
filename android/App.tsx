@@ -1,6 +1,9 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  BackHandler,
+  Dimensions,
+  ToastAndroid,
   Image,
   Modal,
   SafeAreaView,
@@ -27,34 +30,135 @@ const LOGO_BANKING = require("./src/assets/logos/banking_emblem.png");
 const LOGO_MEDICAL = require("./src/assets/logos/medical_emblem.png");
 const LOGO_ENGINEERING = require("./src/assets/logos/engineering_emblem.png");
 
-function getExamLogoSource(ex: { slug?: string; category?: string; logo_url?: string }): any {
+// Crisp Transparent Vector UI Icons (Zero Emojis, Zero Letter Boxes)
+const CAT_ICONS: Record<string, any> = {
+  school: require("./src/assets/icons/cat_school.png"),
+  "college-entrance": require("./src/assets/icons/cat_college.png"),
+  "upsc-ssc": require("./src/assets/icons/cat_upsc.png"),
+  railway: require("./src/assets/icons/cat_railway.png"),
+  banking: require("./src/assets/icons/cat_banking.png"),
+  defence: require("./src/assets/icons/cat_defence.png"),
+  teaching: require("./src/assets/icons/cat_teaching.png"),
+  "state-exams": require("./src/assets/icons/cat_state.png"),
+  medical: require("./src/assets/icons/cat_medical.png"),
+  professional: require("./src/assets/icons/cat_professional.png"),
+};
+
+const ICON_TOOL_AI = require("./src/assets/icons/tool_ai.png");
+const ICON_TOOL_MOCK = require("./src/assets/icons/tool_mock.png");
+const ICON_TOOL_PLANNER = require("./src/assets/icons/tool_planner.png");
+const ICON_TOOL_DIAGNOSTIC = require("./src/assets/icons/tool_diagnostic.png");
+const ICON_TOOL_NOTES = require("./src/assets/icons/tool_notes.png");
+const ICON_TOOL_PERFORMANCE = require("./src/assets/icons/tool_performance.png");
+const ICON_TOOL_PDFS = require("./src/assets/icons/tool_pdfs.png");
+const ICON_TOOL_LEADERBOARD = require("./src/assets/icons/tool_leaderboard.png");
+const ICON_TOOL_COACH = require("./src/assets/icons/tool_coach.png");
+const ICON_TOOL_REFER = require("./src/assets/icons/tool_refer.png");
+// 16 Unique Dedicated Exam Seals + 5 Profile/Settings UI Icons
+const SEAL_LOGOS: Record<string, any> = {
+  bseb: require("./src/assets/logos/bseb.png"),
+  cbse: require("./src/assets/logos/cbse.png"),
+  icse: require("./src/assets/logos/icse.png"),
+  bihar_police: require("./src/assets/logos/bihar_police.png"),
+  up_police: require("./src/assets/logos/up_police.png"),
+  delhi_police: require("./src/assets/logos/delhi_police.png"),
+  bpsc: require("./src/assets/logos/bpsc.png"),
+  upsc: require("./src/assets/logos/upsc.png"),
+  ssc: require("./src/assets/logos/ssc.png"),
+  rrb: require("./src/assets/logos/rrb.png"),
+  sbi: require("./src/assets/logos/sbi.png"),
+  ibps: require("./src/assets/logos/ibps.png"),
+  rbi: require("./src/assets/logos/rbi.png"),
+  neet: require("./src/assets/logos/neet.png"),
+  jee: require("./src/assets/logos/jee.png"),
+  defence: require("./src/assets/logos/defence.png"),
+};
+const ICON_UI_CROWN = require("./src/assets/icons/ui_crown.png");
+const ICON_UI_SETTINGS = require("./src/assets/icons/ui_settings.png");
+const ICON_UI_LOGOUT = require("./src/assets/icons/ui_logout.png");
+const ICON_UI_GLOBE = require("./src/assets/icons/ui_globe.png");
+const ICON_UI_MAP_PIN = require("./src/assets/icons/ui_map_pin.png");
+const ICON_TOOL_LIVE = require("./src/assets/icons/tool_live.png");
+const BANNER_LEADERBOARD_REWARDS = require("./src/assets/banner_leaderboard_rewards.png");
+const HOME_BANNER_W = Math.max(280, Dimensions.get("window").width - 36);
+const AVATARS_3D = [
+  require("./src/assets/avatars/avatar_1.png"),
+  require("./src/assets/avatars/avatar_2.png"),
+  require("./src/assets/avatars/avatar_3.png"),
+  require("./src/assets/avatars/avatar_4.png"),
+];
+
+
+
+const NAV_ICONS = {
+  home: { on: require("./src/assets/icons/nav_home_on.png"), off: require("./src/assets/icons/nav_home_off.png") },
+  pdfs: { on: require("./src/assets/icons/nav_learn_on.png"), off: require("./src/assets/icons/nav_learn_off.png") },
+  practice: { on: require("./src/assets/icons/nav_practice_on.png"), off: require("./src/assets/icons/nav_practice_off.png") },
+  profile: { on: require("./src/assets/icons/nav_profile_on.png"), off: require("./src/assets/icons/nav_profile_off.png") },
+};
+
+function getExamLogoSource(ex: { slug?: string; name?: string; category?: string; logo_url?: string }): any {
   if (ex.logo_url && ex.logo_url.startsWith("http")) {
     return { uri: ex.logo_url };
   }
-  const s = (ex.slug || "").toLowerCase();
-  const c = (ex.category || "").toLowerCase();
-  if (s.includes("police") || s.includes("capf") || c === "defence" || s.includes("nda") || s.includes("cds") || s.includes("agniveer") || s.includes("afcat")) {
-    return LOGO_POLICE_BADGE;
+  const s = `${ex.slug || ""} ${ex.name || ""}`.toLowerCase();
+  if (s.includes("bseb") || s.includes("bihar board")) return SEAL_LOGOS.bseb;
+  if (s.includes("cbse")) return SEAL_LOGOS.cbse;
+  if (s.includes("icse") || s.includes("isc") || s.includes("cisce")) return SEAL_LOGOS.icse;
+  if (s.includes("bihar police") || s.includes("csbc") || s.includes("bpssc")) return SEAL_LOGOS.bihar_police;
+  if (s.includes("up police") || s.includes("uppbpb")) return SEAL_LOGOS.up_police;
+  if (s.includes("delhi police")) return SEAL_LOGOS.delhi_police;
+  if (s.includes("bpsc")) return SEAL_LOGOS.bpsc;
+  if (s.includes("upsc") || s.includes("ias") || s.includes("ese") || s.includes("ies")) return SEAL_LOGOS.upsc;
+  if (s.includes("ssc")) return SEAL_LOGOS.ssc;
+  if (s.includes("rrb") || s.includes("rpf") || s.includes("railway")) return SEAL_LOGOS.rrb;
+  if (s.includes("sbi")) return SEAL_LOGOS.sbi;
+  if (s.includes("rbi")) return SEAL_LOGOS.rbi;
+  if (s.includes("ibps") || s.includes("nabard") || s.includes("sebi")) return SEAL_LOGOS.ibps;
+  if (s.includes("neet") || s.includes("aiims") || s.includes("ini-cet")) return SEAL_LOGOS.neet;
+  if (s.includes("jee")) return SEAL_LOGOS.jee;
+  if (s.includes("nda") || s.includes("cds") || s.includes("capf") || s.includes("agniveer") || s.includes("afcat")) return SEAL_LOGOS.defence;
+  return null;
+}
+
+function ExamCrestBadge({ ex, size = 48 }: { ex: { slug?: string; name?: string; category?: string; logo_url?: string; emblem_code?: string; badge?: string; color?: string }; size?: number }) {
+  const src = getExamLogoSource(ex);
+  if (src) {
+    return <Image source={src} style={{ width: size, height: size, borderRadius: size / 2 }} resizeMode="contain" />;
   }
-  if (c === "railway" || s.includes("rrb") || s.includes("rpf") || s.includes("railway")) {
-    return LOGO_RAILWAY;
-  }
-  if (c === "banking" || s.includes("ibps") || s.includes("sbi") || s.includes("rbi") || s.includes("nabard") || s.includes("sebi") || s.includes("lic") || s.includes("niacl") || s.includes("gic") || s.includes("irdai")) {
-    return LOGO_BANKING;
-  }
-  if (c === "medical" || s.includes("neet") || s.includes("aiims") || s.includes("jipmer") || s.includes("nursing") || s.includes("ini-cet") || s.includes("paramedical") || s.includes("pharmacy")) {
-    return LOGO_MEDICAL;
-  }
-  if (s.includes("jee") || s.includes("bitsat") || s.includes("viteee") || s.includes("srmjeee") || s.includes("comedk") || s.includes("wbjee") || s.includes("mht-cet") || s.includes("kcet") || s.includes("keam") || s.includes("gujcet") || s.includes("ojee") || s.includes("uptac") || s.includes("nata") || s.includes("gate") || s.includes("jam")) {
-    return LOGO_ENGINEERING;
-  }
-  if (c === "upsc-ssc" || c === "state-exams" || s.includes("psc") || s.includes("ssc") || s.includes("upsc")) {
-    return LOGO_PSC_SEAL;
-  }
-  if (s.includes("cbse") || s.includes("icse") || c === "teaching" || c === "college-entrance" || s.includes("ctet") || s.includes("cuet") || s.includes("ugc") || s.includes("csir") || s.includes("cat") || s.includes("clat")) {
-    return LOGO_CBSE_CREST;
-  }
-  return LOGO_SCHOOL_BOARD;
+  const rawCode = (ex.emblem_code || ex.badge || (ex.name || "EX").split(" ")[0]).toUpperCase().slice(0, 5);
+  const bg = ex.color || "#1E3A8A";
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: size / 2,
+        backgroundColor: bg,
+        borderWidth: 2.5,
+        borderColor: "#FACC15",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 2,
+      }}
+    >
+      <View
+        style={{
+          width: size - 9,
+          height: size - 9,
+          borderRadius: (size - 9) / 2,
+          borderWidth: 1,
+          borderColor: "rgba(255,255,255,0.45)",
+          alignItems: "center",
+          justifyContent: "center",
+        }}
+      >
+        <Text style={{ color: "#FFFFFF", fontWeight: "900", fontSize: rawCode.length <= 3 ? 11 : 9, letterSpacing: 0.3 }} numberOfLines={1}>
+          {rawCode}
+        </Text>
+      </View>
+    </View>
+  );
 }
 
 function getTimeGreeting(): string {
@@ -84,6 +188,7 @@ type Screen =
   | "profile"
   | "settings"
   | "subscription"
+  | "live_class"
   | "result";
 
 type UserInfo = {
@@ -140,25 +245,36 @@ const QUICK_TOOLS: Array<{
   id: Screen;
   title: string;
   sub: string;
-  badge: string;
   bg: string;
   accent: string;
-  img?: any;
+  img: any;
 }> = [
-  { id: "ai", title: "AI Teacher", sub: "Ask Anything", badge: "AI", bg: "#DBEAFE", accent: "#1D4ED8", img: AI_ROBOT },
-  { id: "practice", title: "Mock Test", sub: "Take Test", badge: "MT", bg: "#D1FAE5", accent: "#047857" },
-  { id: "planner", title: "Study Planner", sub: "Plan Your Study", badge: "SP", bg: "#FEF3C7", accent: "#B45309" },
-  { id: "diagnostic", title: "Diagnostic Test", sub: "Check Your Level", badge: "DT", bg: "#EDE9FE", accent: "#6D28D9" },
-  { id: "notes", title: "My Notes", sub: "Save Notes", badge: "MN", bg: "#CCFBF1", accent: "#0F766E" },
-  { id: "performance", title: "Performance", sub: "Track Progress", badge: "PR", bg: "#DBEAFE", accent: "#1E40AF", img: GOLD_TROPHY },
-  { id: "pdfs", title: "Class PDFs", sub: "Scoped Notes", badge: "PDF", bg: "#FCE7F3", accent: "#BE185D" },
-  { id: "leaderboard", title: "Leaderboard", sub: "Live Top Ranks", badge: "#1", bg: "#E0E7FF", accent: "#4338CA", img: GOLD_TROPHY },
-  { id: "coach", title: "Topper Coach", sub: "AI Study Coach", badge: "TC", bg: "#FFEDD5", accent: "#C2410C" },
-  { id: "refer", title: "Refer & Earn", sub: "Invite Friends", badge: "RE", bg: "#E0F2FE", accent: "#0369A1" },
+  { id: "ai", title: "AI Teacher", sub: "Ask Anything", bg: "#E0ECFF", accent: "#1D4ED8", img: ICON_TOOL_AI },
+  { id: "live_class", title: "Live Class", sub: "VIP ₹2,999 Batch", bg: "#FEE2E2", accent: "#DC2626", img: ICON_TOOL_LIVE },
+  { id: "practice", title: "Mock Test", sub: "Take Test", bg: "#DCFCE7", accent: "#15803D", img: ICON_TOOL_MOCK },
+  { id: "planner", title: "Study Planner", sub: "Plan Your Study", bg: "#FEF3C7", accent: "#D97706", img: ICON_TOOL_PLANNER },
+  { id: "diagnostic", title: "Diagnostic Test", sub: "Check Your Level", bg: "#EDE9FE", accent: "#7C3AED", img: ICON_TOOL_DIAGNOSTIC },
+  { id: "notes", title: "My Notes", sub: "Save Notes", bg: "#DCFCE7", accent: "#15803D", img: ICON_TOOL_NOTES },
+  { id: "performance", title: "Performance", sub: "Track Progress", bg: "#E0ECFF", accent: "#1D4ED8", img: ICON_TOOL_PERFORMANCE },
+  { id: "pdfs", title: "Class PDFs", sub: "Scoped Notes", bg: "#FCE7F3", accent: "#BE185D", img: ICON_TOOL_PDFS },
+  { id: "leaderboard", title: "Leaderboard", sub: "Live Top Ranks", bg: "#FEF3C7", accent: "#D97706", img: ICON_TOOL_LEADERBOARD },
+  { id: "coach", title: "Topper Coach", sub: "AI Study Coach", bg: "#FFEDD5", accent: "#EA580C", img: ICON_TOOL_COACH },
+  { id: "refer", title: "Refer & Earn", sub: "Invite Friends", bg: "#E0F2FE", accent: "#0284C7", img: ICON_TOOL_REFER },
 ];
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>("splash");
+  const [screen, setScreenRaw] = useState<Screen>("splash");
+  const navStackRef = useRef<Screen[]>([]);
+  const lastBackPressRef = useRef<number>(0);
+
+  const setScreen = (next: Screen) => {
+    setScreenRaw((prev) => {
+      if (prev !== next && prev !== "splash" && prev !== "auth") {
+        navStackRef.current = [...navStackRef.current.slice(-12), prev];
+      }
+      return next;
+    });
+  };
   const [user, setUser] = useState<UserInfo | null>(null);
   const [profile, setProfile] = useState<Record<string, any> | null>(null);
 
@@ -192,6 +308,88 @@ export default function App() {
   const [pickedSubjects, setPickedSubjects] = useState<string[]>([]);
   const [setupSaving, setSetupSaving] = useState(false);
   const [setupNotice, setSetupNotice] = useState("");
+  // Auto 3D Avatar + Editable Profile Name/Phone
+  const [avatarIdx, setAvatarIdx] = useState<number>(0);
+  const [adminBanners, setAdminBanners] = useState<Array<{ id: string; title: string; image_url: string; target_screen?: string }>>([]);
+  const [activeBannerIdx, setActiveBannerIdx] = useState<number>(0);
+  const [editProfileOpen, setEditProfileOpen] = useState(false);
+  const [editNameInput, setEditNameInput] = useState("");
+  const [editPhoneInput, setEditPhoneInput] = useState("");
+  const [editProfileSaving, setEditProfileSaving] = useState(false);
+  const [editProfileMsg, setEditProfileMsg] = useState("");
+
+  useEffect(() => {
+    if (user?.email || user?.id) {
+      const seed = String(user.id || user.email || "0");
+      let sum = 0;
+      for (let i = 0; i < seed.length; i++) sum += seed.charCodeAt(i);
+      setAvatarIdx(sum % AVATARS_3D.length);
+    }
+  }, [user?.id, user?.email]);
+
+  const activeAvatar3D = AVATARS_3D[avatarIdx % AVATARS_3D.length];
+
+  async function handleSaveProfileEdit() {
+    const cleanName = editNameInput.trim();
+    if (!cleanName) {
+      setEditProfileMsg("Naam khali nahi ho sakta.");
+      return;
+    }
+    setEditProfileSaving(true);
+    setEditProfileMsg("");
+    const res = await mobileApi.updateProfile({
+      full_name: cleanName,
+      phone: editPhoneInput.trim(),
+    });
+    setEditProfileSaving(false);
+    if (res.success && res.data) {
+      setUser(res.data);
+      setEditProfileOpen(false);
+      ToastAndroid.show("Profile update ho gaya!", ToastAndroid.SHORT);
+    } else {
+      setEditProfileMsg(res.error?.message || "Update fail hua, dobara try karein.");
+    }
+  }
+
+  // Android Hardware Back Button: never abruptly close app on sub-screens
+  useEffect(() => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
+      if (stateModalOpen) {
+        setStateModalOpen(false);
+        return true;
+      }
+      if (editProfileOpen) {
+        setEditProfileOpen(false);
+        return true;
+      }
+      if (setupExam) {
+        setSetupExam(null);
+        return true;
+      }
+      if (screen !== "home" && screen !== "auth" && screen !== "splash") {
+        const stack = navStackRef.current;
+        if (stack.length > 0) {
+          const prev = stack[stack.length - 1];
+          navStackRef.current = stack.slice(0, -1);
+          setScreenRaw(prev);
+        } else {
+          setScreenRaw("home");
+        }
+        return true;
+      }
+      if (screen === "home") {
+        const now = Date.now();
+        if (now - lastBackPressRef.current < 2000) {
+          return false; // allow exit on double back press
+        }
+        lastBackPressRef.current = now;
+        ToastAndroid.show("App band karne ke liye dobara Back dabayein", ToastAndroid.SHORT);
+        return true;
+      }
+      return false;
+    });
+    return () => sub.remove();
+  }, [screen, stateModalOpen, setupExam, editProfileOpen]);
 
   // Leaderboard state (1000025129.png + 1000025130.png)
   const [lbPeriod, setLbPeriod] = useState<"all_time" | "month" | "week">("all_time");
@@ -581,11 +779,11 @@ export default function App() {
   const renderBottomNav = () => (
     <View style={styles.bottomNav}>
       {[
-        { key: "home" as Screen, label: "Home", icon: "H" },
-        { key: "pdfs" as Screen, label: "Learn", icon: "L" },
-        { key: "ai" as Screen, label: "AI", icon: "AI", fab: true },
-        { key: "practice" as Screen, label: "Practice", icon: "P" },
-        { key: "profile" as Screen, label: "Profile", icon: "U" },
+        { key: "home" as Screen, label: "Home", icons: NAV_ICONS.home },
+        { key: "pdfs" as Screen, label: "Learn", icons: NAV_ICONS.pdfs },
+        { key: "ai" as Screen, label: "AI", fab: true },
+        { key: "practice" as Screen, label: "Practice", icons: NAV_ICONS.practice },
+        { key: "profile" as Screen, label: "Profile", icons: NAV_ICONS.profile },
       ].map((item) => {
         const active = screen === item.key || (item.key === "home" && screen === "exam_hub");
         if (item.fab) {
@@ -599,7 +797,11 @@ export default function App() {
         }
         return (
           <TouchableOpacity key={item.key} style={styles.navItem} onPress={() => setScreen(item.key)}>
-            <View style={[styles.navIconPill, active && styles.navIconPillActive]}><Text style={[styles.navIconText, active && { color: "#FFF" }]}>{item.icon}</Text></View>
+            <Image
+              source={active ? item.icons!.on : item.icons!.off}
+              style={styles.navVectorIcon}
+              resizeMode="contain"
+            />
             <Text style={[styles.navLabel, active && styles.navLabelActive]}>{item.label}</Text>
           </TouchableOpacity>
         );
@@ -844,12 +1046,12 @@ export default function App() {
                 ]}
                 onPress={() => setSelectedCategorySlug(isSel ? "" : cat.slug)}
               >
-                <Text style={{ fontSize: 22, marginRight: 8 }}>{cat.icon}</Text>
+                <Image source={CAT_ICONS[cat.slug] || CAT_ICONS.school} style={styles.catVectorIcon} resizeMode="contain" />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.catTitle} numberOfLines={1}>{cat.name}</Text>
                   <Text style={styles.catSub} numberOfLines={1}>{cat.subtitle}</Text>
                 </View>
-                <Text style={{ color: cat.accent, fontWeight: "800" }}>›</Text>
+                <View style={styles.catChevronCircle}><Text style={{ color: "#1E293B", fontWeight: "900", fontSize: 15, marginTop: -1 }}>›</Text></View>
               </TouchableOpacity>
             );
           })}
@@ -857,12 +1059,12 @@ export default function App() {
 
         {/* Popular Exams Horizontal Strip */}
         <View style={styles.secHeader}>
-          <Text style={styles.secTitle}>🔥 Popular Exams ({currentStateObj.name})</Text>
+          <Text style={styles.secTitle}>Popular Exams ({currentStateObj.name})</Text>
         </View>
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
           {popularExams.map((ex) => (
             <TouchableOpacity key={ex.slug} style={styles.popCard} onPress={() => openExamSetup(ex)}>
-              <Image source={getExamLogoSource(ex)} style={styles.emblemImgLarge} resizeMode="contain" />
+              <ExamCrestBadge ex={ex} size={54} />
               <Text style={styles.popName} numberOfLines={2}>{ex.name}</Text>
               <Text style={styles.popAuth} numberOfLines={1}>{ex.authority}</Text>
             </TouchableOpacity>
@@ -880,7 +1082,7 @@ export default function App() {
         ) : (
           catalogExams.slice(0, 40).map((ex) => (
             <TouchableOpacity key={ex.slug} style={styles.examRowCard} onPress={() => openExamSetup(ex)}>
-              <Image source={getExamLogoSource(ex)} style={styles.emblemImgSmall} resizeMode="contain" />
+              <ExamCrestBadge ex={ex} size={44} />
               <View style={{ flex: 1, marginLeft: 12 }}>
                 <Text style={styles.examRowTitle}>{ex.name}</Text>
                 <Text style={styles.examRowSub}>
@@ -922,21 +1124,73 @@ export default function App() {
 
           {/* Active State + Exam + Class Pill Right at Top */}
           <TouchableOpacity style={styles.activeScopePill} onPress={() => setScreen("exam_hub")}>
-            <Text style={styles.activeScopeText} numberOfLines={1}>
-              📍 {activeScopeSummary || "Select State & Exam"}
-            </Text>
+            <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
+              <Image source={ICON_UI_MAP_PIN} style={{ width: 16, height: 16, marginRight: 6, tintColor: PALETTE.gold }} resizeMode="contain" />
+              <Text style={styles.activeScopeText} numberOfLines={1}>
+                {activeScopeSummary || "Select State & Exam"}
+              </Text>
+            </View>
             <Text style={styles.activeScopeChange}>Change ▾</Text>
           </TouchableOpacity>
 
-          <View style={styles.heroCard}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.heroTitle}>Your AI Learning Journey Starts Here!</Text>
-              <Text style={styles.heroSub}>Study Smart • Score High</Text>
-              <TouchableOpacity style={styles.goldCta} onPress={() => setScreen("ai")}>
-                <Text style={styles.goldCtaText}>Start Learning →</Text>
+          {/* Swipeable Home Hero Banner Carousel (Slide 1: 3D Student | Slide 2: Leaderboard Rewards | Slide 3+: Admin Banners) */}
+          <View style={{ marginTop: 12 }}>
+            <ScrollView
+              horizontal
+              pagingEnabled
+              showsHorizontalScrollIndicator={false}
+              decelerationRate="fast"
+              snapToInterval={HOME_BANNER_W + 12}
+              snapToAlignment="start"
+              contentContainerStyle={{ paddingRight: 4 }}
+              onMomentumScrollEnd={(e) => {
+                const idx = Math.round(e.nativeEvent.contentOffset.x / (HOME_BANNER_W + 12));
+                setActiveBannerIdx(Math.max(0, idx));
+              }}
+            >
+              {/* Slide 1: Smart 3D Student AI Learning Banner */}
+              <View style={[styles.heroCard, { width: HOME_BANNER_W, marginTop: 0, marginRight: 12 }]}>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.heroTitle}>Your AI Learning Journey Starts Here!</Text>
+                  <Text style={styles.heroSub}>Study Smart • Score High</Text>
+                  <TouchableOpacity style={styles.goldCta} onPress={() => setScreen("ai")}>
+                    <Text style={styles.goldCtaText}>Start Learning →</Text>
+                  </TouchableOpacity>
+                </View>
+                <Image source={STUDENT_HERO} style={styles.heroMascotImg} resizeMode="cover" />
+              </View>
+
+              {/* Slide 2: Premium Mock Test Leaderboard Rewards Banner (Swipe Right) */}
+              <TouchableOpacity
+                activeOpacity={0.92}
+                style={[styles.promoBannerSlide, { width: HOME_BANNER_W, marginRight: adminBanners.length > 0 ? 12 : 0 }]}
+                onPress={() => setScreen("leaderboard")}
+              >
+                <Image source={BANNER_LEADERBOARD_REWARDS} style={styles.promoBannerImg} resizeMode="cover" />
               </TouchableOpacity>
+
+              {/* Slide 3+: Dynamic Admin-Managed Banners (Live via /api/v1/admin-center/banners/) */}
+              {adminBanners.map((b, i) => (
+                <TouchableOpacity
+                  key={b.id}
+                  activeOpacity={0.92}
+                  style={[styles.promoBannerSlide, { width: HOME_BANNER_W, marginRight: i < adminBanners.length - 1 ? 12 : 0 }]}
+                  onPress={() => setScreen((b.target_screen as Screen) || "leaderboard")}
+                >
+                  <Image source={{ uri: b.image_url }} style={styles.promoBannerImg} resizeMode="cover" />
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+
+            {/* Carousel Pagination Dots */}
+            <View style={styles.bannerDotsRow}>
+              {Array.from({ length: 2 + adminBanners.length }).map((_, idx) => (
+                <View
+                  key={idx}
+                  style={[styles.bannerDot, activeBannerIdx === idx && styles.bannerDotActive]}
+                />
+              ))}
             </View>
-            <Image source={STUDENT_HERO} style={styles.heroMascotImg} resizeMode="cover" />
           </View>
         </View>
 
@@ -961,13 +1215,7 @@ export default function App() {
                 style={[styles.toolCard, { backgroundColor: tool.bg }]}
                 onPress={() => setScreen(tool.id)}
               >
-                {tool.img ? (
-                  <Image source={tool.img} style={styles.toolIconImg} resizeMode="cover" />
-                ) : (
-                  <View style={[styles.toolBadgeBox, { backgroundColor: tool.accent }]}>
-                    <Text style={styles.toolBadgeText}>{tool.badge}</Text>
-                  </View>
-                )}
+                <Image source={tool.img} style={styles.toolVectorIcon} resizeMode="contain" />
                 <View style={{ flex: 1 }}>
                   <Text style={styles.toolTitle}>{tool.title}</Text>
                   <Text style={styles.toolSub}>{tool.sub}</Text>
@@ -980,7 +1228,7 @@ export default function App() {
           <View style={styles.lbCard}>
             <View style={styles.lbCardTop}>
               <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
-                <Image source={GOLD_TROPHY} style={styles.lbMiniTrophyImg} resizeMode="cover" />
+                <Image source={ICON_TOOL_LEADERBOARD} style={{ width: 36, height: 36, marginRight: 10 }} resizeMode="contain" />
                 <View>
                   <Text style={styles.lbCardTitle}>Leaderboard</Text>
                   <Text style={styles.lbCardSub}>Top Performers in Mock Test</Text>
@@ -1361,7 +1609,7 @@ export default function App() {
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
       <View style={styles.subHeader}>
         <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
-        <Text style={styles.subHeaderTitle}>📊 Diagnostic Test</Text>
+        <Text style={styles.subHeaderTitle}>Diagnostic Test</Text>
         <View style={{ width: 24 }} />
       </View>
       <View style={styles.bodyPad}>
@@ -1394,7 +1642,15 @@ export default function App() {
         {diagReport && (
           <View style={styles.card}>
             <Text style={styles.secTitle}>Diagnostic Report Ready ✅</Text>
-            <Text style={{ color: PALETTE.slate, marginTop: 6 }}>{JSON.stringify(diagReport, null, 2)}</Text>
+            <View style={{ marginTop: 8 }}>
+              <Text style={{ color: PALETTE.ink, fontWeight: "800", fontSize: 15 }}>
+                Level: {diagReport.estimated_level || diagReport.level || "Assessed"} • Accuracy: {Math.round(Number(diagReport.accuracy_percentage || diagReport.score_percentage || 0))}%
+              </Text>
+              {!!diagReport.summary && <Text style={{ color: PALETTE.slate, marginTop: 4 }}>{String(diagReport.summary)}</Text>}
+              <TouchableOpacity style={[styles.primaryBtn, { marginTop: 12 }]} onPress={() => setScreen("planner")}>
+                <Text style={styles.primaryBtnText}>Open Personalized Study Plan →</Text>
+              </TouchableOpacity>
+            </View>
           </View>
         )}
 
@@ -1413,7 +1669,7 @@ export default function App() {
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
       <View style={styles.subHeader}>
         <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
-        <Text style={styles.subHeaderTitle}>📄 Class & Exam PDFs</Text>
+        <Text style={styles.subHeaderTitle}>Class & Exam PDFs</Text>
         <View style={{ width: 24 }} />
       </View>
       <View style={styles.bodyPad}>
@@ -1448,70 +1704,174 @@ export default function App() {
     </ScrollView>
   );
 
-  // ── SCREEN 9: PROFILE & MODULAR SETTINGS ───────────────────────────────────
-  const renderProfile = () => (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
-      <View style={styles.profileArc}>
-        <TouchableOpacity style={styles.profileGear} onPress={() => setScreen("settings")}>
-          <Text style={{ fontSize: 20 }}>⚙️</Text>
-        </TouchableOpacity>
-      </View>
-      <View style={styles.profileAvatarWrap}>
-        <View style={styles.profileAvatarCircle}>
-          <Text style={styles.profileAvatarText}>{initials}</Text>
-        </View>
-        <Text style={styles.profileName}>{displayName}</Text>
-        <Text style={styles.profileSub}>{activeScopeSummary || user?.email}</Text>
-        <View style={styles.goldBadge}>
-          <Text style={styles.goldBadgeText}>👑 StudyVerse Learner</Text>
-        </View>
-      </View>
+  // ── SCREEN 9: PREMIUM PROFILE & MODULAR SETTINGS (ZERO EMOJIS) ─────────────
+  const renderProfile = () => {
+    const activePlanName = mySub?.plan_name || mySub?.plan_slug?.toUpperCase() || "Free Starter";
+    const ticketsLeft = mySub?.remaining_ai_tickets ?? mySub?.daily_ai_tickets ?? "Active";
+    return (
+      <ScrollView style={{ flex: 1, backgroundColor: PALETTE.bg }} contentContainerStyle={{ paddingBottom: 110 }}>
+        {/* Premium Royal Blue Profile Header */}
+        <View style={styles.profHeroHeader}>
+          <View style={styles.profTopBar}>
+            <Text style={styles.profTopTitle}>My Profile</Text>
+            <TouchableOpacity style={styles.profGearBtn} onPress={() => setScreen("settings")}>
+              <Image source={ICON_UI_SETTINGS} style={{ width: 22, height: 22, tintColor: "#FFFFFF" }} resizeMode="contain" />
+            </TouchableOpacity>
+          </View>
 
-      <View style={[styles.card, { marginHorizontal: 16 }]}>
-        {[
-          { label: "💎 Subscription & Plans (₹99–₹1999)", target: "subscription" as Screen },
-          { label: "🏆 Leaderboard", target: "leaderboard" as Screen },
-          { label: "📈 My Performance", target: "performance" as Screen },
-          { label: "📅 Study Planner", target: "planner" as Screen },
-          { label: "📝 My Notes", target: "notes" as Screen },
-          { label: "📄 Scoped Class PDFs", target: "pdfs" as Screen },
-          { label: "🎁 Refer & Earn", target: "refer" as Screen },
-          { label: "🗺️ Change State / Exam Setup", target: "exam_hub" as Screen },
-          { label: "⚙️ Settings & Security", target: "settings" as Screen },
-        ].map((item) => (
-          <TouchableOpacity key={item.label} style={styles.menuRow} onPress={() => setScreen(item.target)}>
-            <Text style={styles.menuRowText}>{item.label}</Text>
-            <Text style={{ color: PALETTE.muted, fontSize: 18 }}>›</Text>
-          </TouchableOpacity>
-        ))}
-        <TouchableOpacity style={[styles.menuRow, { borderBottomWidth: 0 }]} onPress={handleLogout}>
-          <Text style={[styles.menuRowText, { color: PALETTE.danger }]}>🚪 Logout</Text>
+          <View style={styles.profIdentityRow}>
+            <Image source={activeAvatar3D} style={styles.profAvatarImg} resizeMode="cover" />
+            <View style={{ flex: 1, marginLeft: 14 }}>
+              <View style={{ flexDirection: "row", alignItems: "center" }}>
+                <Text style={[styles.profUserName, { flexShrink: 1 }]} numberOfLines={1}>{displayName}</Text>
+                <TouchableOpacity
+                  style={styles.profEditNameBtn}
+                  onPress={() => {
+                    setEditNameInput(user?.full_name || displayName || "");
+                    setEditPhoneInput((user as any)?.phone || "");
+                    setEditProfileMsg("");
+                    setEditProfileOpen(true);
+                  }}
+                >
+                  <Text style={styles.profEditNameText}>Edit</Text>
+                </TouchableOpacity>
+              </View>
+              <Text style={styles.profUserEmail} numberOfLines={1}>{user?.email || "Student Account"}</Text>
+              <View style={styles.profPlanPill}>
+                <Image source={ICON_UI_CROWN} style={{ width: 14, height: 14, marginRight: 6 }} resizeMode="contain" />
+                <Text style={styles.profPlanPillText}>{activePlanName}</Text>
+              </View>
+            </View>
+          </View>
+
+          {/* 3-Column Quick Stats Strip */}
+          <View style={styles.profStatsRow}>
+            <View style={styles.profStatBox}>
+              <Text style={styles.profStatVal}>{String(ticketsLeft)}</Text>
+              <Text style={styles.profStatLbl}>AI Tickets</Text>
+            </View>
+            <View style={[styles.profStatBox, styles.profStatDivider]}>
+              <Text style={styles.profStatVal}>{currentStateObj.code}</Text>
+              <Text style={styles.profStatLbl}>State</Text>
+            </View>
+            <View style={styles.profStatBox}>
+              <Text style={styles.profStatVal}>{aiLang === "hi" ? "Hindi" : "English"}</Text>
+              <Text style={styles.profStatLbl}>AI Medium</Text>
+            </View>
+          </View>
+
+          {/* Auto 3D Profile Avatar Switcher */}
+          <View style={styles.avatarPickerRow}>
+            <Text style={styles.avatarPickerLabel}>3D Avatar:</Text>
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              {AVATARS_3D.map((av, idx) => (
+                <TouchableOpacity
+                  key={idx}
+                  onPress={() => setAvatarIdx(idx)}
+                  style={[styles.avatarChoiceWrap, avatarIdx === idx && styles.avatarChoiceActive]}
+                >
+                  <Image source={av} style={styles.avatarChoiceImg} resizeMode="cover" />
+                </TouchableOpacity>
+              ))}
+            </View>
+          </View>
+        </View>
+
+        {/* Active Syllabus Scope Card */}
+        <TouchableOpacity style={styles.profScopeCard} onPress={() => setScreen("exam_hub")}>
+          <View style={[styles.profMenuIconWrap, { backgroundColor: "#DBEAFE" }]}>
+            <Image source={ICON_UI_MAP_PIN} style={{ width: 22, height: 22 }} resizeMode="contain" />
+          </View>
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={styles.profScopeLabel}>Active Learning Goal</Text>
+            <Text style={styles.profScopeValue} numberOfLines={1}>
+              {activeScopeSummary || "Select State, Board & Class"}
+            </Text>
+          </View>
+          <View style={styles.profChangeChip}>
+            <Text style={styles.profChangeChipText}>Change</Text>
+          </View>
         </TouchableOpacity>
-      </View>
-    </ScrollView>
-  );
+
+        {/* Upgrade Banner Card */}
+        <TouchableOpacity style={styles.profUpgradeCard} onPress={() => setScreen("subscription")}>
+          <Image source={ICON_UI_CROWN} style={{ width: 34, height: 34, marginRight: 12 }} resizeMode="contain" />
+          <View style={{ flex: 1 }}>
+            <Text style={styles.profUpgradeTitle}>Subscription & VIP Live Class (₹99 – ₹2999)</Text>
+            <Text style={styles.profUpgradeSub}>Unlock daily AI Teacher, unlimited tests & PDFs</Text>
+          </View>
+          <View style={styles.catChevronCircle}>
+            <Text style={{ color: "#1E293B", fontWeight: "900", fontSize: 15, marginTop: -1 }}>›</Text>
+          </View>
+        </TouchableOpacity>
+
+        {/* Clean Vector Menu Card */}
+        <View style={[styles.card, { marginHorizontal: 16, paddingVertical: 6 }]}>
+          {[
+            { label: "Live Leaderboard", sub: "All-India Mock Test Ranks", icon: ICON_TOOL_LEADERBOARD, bg: "#FEF3C7", target: "leaderboard" as Screen },
+            { label: "My Performance", sub: "Accuracy & Score Analytics", icon: ICON_TOOL_PERFORMANCE, bg: "#E0ECFF", target: "performance" as Screen },
+            { label: "Study Planner", sub: "Daily AI Timetable", icon: ICON_TOOL_PLANNER, bg: "#FFEDD5", target: "planner" as Screen },
+            { label: "My Notes", sub: "Saved Revision Notes", icon: ICON_TOOL_NOTES, bg: "#DCFCE7", target: "notes" as Screen },
+            { label: "Scoped Class PDFs", sub: "Board & Exam Notes", icon: ICON_TOOL_PDFS, bg: "#FCE7F3", target: "pdfs" as Screen },
+            { label: "Refer & Earn", sub: "Invite Friends & Earn Rewards", icon: ICON_TOOL_REFER, bg: "#E0F2FE", target: "refer" as Screen },
+            { label: "Settings & Security", sub: "Language, Shield & Account", icon: ICON_UI_SETTINGS, bg: "#F1F5F9", target: "settings" as Screen },
+          ].map((item, idx, arr) => (
+            <TouchableOpacity
+              key={item.label}
+              style={[styles.profMenuRow, idx === arr.length - 1 && { borderBottomWidth: 0 }]}
+              onPress={() => setScreen(item.target)}
+            >
+              <View style={[styles.profMenuIconWrap, { backgroundColor: item.bg }]}>
+                <Image source={item.icon} style={{ width: 22, height: 22 }} resizeMode="contain" />
+              </View>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.profMenuTitle}>{item.label}</Text>
+                <Text style={styles.profMenuSub}>{item.sub}</Text>
+              </View>
+              <Text style={{ color: PALETTE.muted, fontSize: 20, fontWeight: "700" }}>›</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {/* Clean Outlined Logout Button */}
+        <TouchableOpacity style={styles.profLogoutBtn} onPress={handleLogout}>
+          <Image source={ICON_UI_LOGOUT} style={{ width: 20, height: 20, marginRight: 8 }} resizeMode="contain" />
+          <Text style={styles.profLogoutText}>Logout from StudyVerse AI</Text>
+        </TouchableOpacity>
+      </ScrollView>
+    );
+  };
 
   const renderSettings = () => (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
+    <ScrollView style={{ flex: 1, backgroundColor: PALETTE.bg }} contentContainerStyle={{ paddingBottom: 100 }}>
       <View style={styles.subHeader}>
         <TouchableOpacity onPress={() => setScreen("profile")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
-        <Text style={styles.subHeaderTitle}>⚙️ Settings</Text>
+        <Text style={styles.subHeaderTitle}>Settings & Security</Text>
         <View style={{ width: 24 }} />
       </View>
       <View style={styles.bodyPad}>
         <View style={styles.card}>
           <Text style={styles.secTitle}>Account & Syllabus</Text>
-          <TouchableOpacity style={styles.menuRow} onPress={() => setScreen("exam_hub")}>
-            <Text style={styles.menuRowText}>📍 State / Exam / Subjects</Text>
-            <Text style={{ color: PALETTE.royalBright, fontWeight: "700" }}>Change ›</Text>
+          <TouchableOpacity style={styles.profMenuRow} onPress={() => setScreen("exam_hub")}>
+            <View style={[styles.profMenuIconWrap, { backgroundColor: "#DBEAFE" }]}>
+              <Image source={ICON_UI_MAP_PIN} style={{ width: 20, height: 20 }} resizeMode="contain" />
+            </View>
+            <Text style={[styles.profMenuTitle, { flex: 1, marginLeft: 12 }]}>State / Exam / Subjects</Text>
+            <Text style={{ color: PALETTE.royalBright, fontWeight: "800" }}>Change ›</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.menuRow} onPress={() => setAiLang(aiLang === "hi" ? "en" : "hi")}>
-            <Text style={styles.menuRowText}>🌐 AI Language</Text>
-            <Text style={{ color: PALETTE.purple, fontWeight: "700" }}>{aiLang === "hi" ? "Hindi" : "English"}</Text>
+          <TouchableOpacity style={styles.profMenuRow} onPress={() => setAiLang(aiLang === "hi" ? "en" : "hi")}>
+            <View style={[styles.profMenuIconWrap, { backgroundColor: "#EDE9FE" }]}>
+              <Image source={ICON_UI_GLOBE} style={{ width: 20, height: 20 }} resizeMode="contain" />
+            </View>
+            <Text style={[styles.profMenuTitle, { flex: 1, marginLeft: 12 }]}>AI Teacher Language</Text>
+            <Text style={{ color: PALETTE.purple, fontWeight: "800" }}>{aiLang === "hi" ? "Hindi" : "English"}</Text>
           </TouchableOpacity>
-          <View style={[styles.menuRow, { borderBottomWidth: 0 }]}>
-            <Text style={styles.menuRowText}>🛡️ Anti-Hacker Security Shield</Text>
-            <Text style={{ color: PALETTE.success, fontWeight: "800" }}>ACTIVE</Text>
+          <View style={[styles.profMenuRow, { borderBottomWidth: 0 }]}>
+            <View style={[styles.profMenuIconWrap, { backgroundColor: "#DCFCE7" }]}>
+              <Image source={CAT_ICONS.defence} style={{ width: 20, height: 20 }} resizeMode="contain" />
+            </View>
+            <Text style={[styles.profMenuTitle, { flex: 1, marginLeft: 12 }]}>Anti-Hacker Security Shield</Text>
+            <Text style={{ color: PALETTE.success, fontWeight: "900", fontSize: 12 }}>ACTIVE</Text>
           </View>
         </View>
       </View>
@@ -1556,7 +1916,7 @@ export default function App() {
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
       <View style={styles.subHeader}>
         <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
-        <Text style={styles.subHeaderTitle}>📝 My Notes</Text>
+        <Text style={styles.subHeaderTitle}>My Notes</Text>
         <View style={{ width: 24 }} />
       </View>
       <View style={styles.bodyPad}>
@@ -1577,22 +1937,346 @@ export default function App() {
     </ScrollView>
   );
 
-  const renderGenericDataScreen = (title: string, data: Record<string, any> | null, emptyText: string) => (
-    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
-      <View style={styles.subHeader}>
-        <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
-        <Text style={styles.subHeaderTitle}>{title}</Text>
-        <View style={{ width: 24 }} />
-      </View>
-      <View style={styles.bodyPad}>
-        <View style={styles.card}>
-          <Text style={{ color: PALETTE.slate, lineHeight: 20 }}>
-            {data ? JSON.stringify(data, null, 2) : emptyText}
-          </Text>
+  // ── NATIVE STUDY PLANNER (ZERO RAW JSON) ──────────────────────────────────
+  const renderPlanner = () => {
+    const plan = planData?.plan || planData || null;
+    const tasks: any[] = Array.isArray(plan?.tasks) ? plan.tasks : [];
+    return (
+      <ScrollView style={{ flex: 1, backgroundColor: PALETTE.bg }} contentContainerStyle={{ paddingBottom: 110 }}>
+        <View style={styles.subHeader}>
+          <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+          <Text style={styles.subHeaderTitle}>Study Planner</Text>
+          <View style={{ width: 24 }} />
         </View>
-      </View>
-    </ScrollView>
-  );
+        <View style={styles.bodyPad}>
+          <View style={styles.plannerHeroCard}>
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <Image source={ICON_TOOL_PLANNER} style={{ width: 42, height: 42, marginRight: 12 }} resizeMode="contain" />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.plannerHeroTitle}>{plan?.title || "Today's Smart Study Plan"}</Text>
+                <Text style={styles.plannerHeroSub}>
+                  {plan?.plan_date ? `Date: ${plan.plan_date}` : "Daily AI Schedule"} • {plan?.total_allocated_minutes || 60} mins target
+                </Text>
+              </View>
+            </View>
+            {!!plan?.generation_reason && (
+              <Text style={styles.plannerHeroNote}>{plan.generation_reason}</Text>
+            )}
+          </View>
+
+          <Text style={[styles.secTitle, { marginTop: 14, marginBottom: 10 }]}>
+            Aaj ke Subject Targets ({tasks.length})
+          </Text>
+
+          {tasks.length === 0 ? (
+            <View style={styles.card}>
+              <Text style={{ color: PALETTE.slate, lineHeight: 20 }}>
+                Aapke syllabus ke hisab se aaj ka study plan taiyar ho raha hai. Niche button daba kar AI Teacher se aaj ka topic start karein.
+              </Text>
+              <TouchableOpacity style={[styles.primaryBtn, { marginTop: 12 }]} onPress={() => setScreen("ai")}>
+                <Text style={styles.primaryBtnText}>Start Studying with AI Teacher →</Text>
+              </TouchableOpacity>
+            </View>
+          ) : (
+            tasks.map((t, idx) => (
+              <View key={t.id || idx} style={styles.taskCard}>
+                <View style={styles.taskCardTop}>
+                  <View style={styles.taskNumCircle}>
+                    <Text style={styles.taskNumText}>{idx + 1}</Text>
+                  </View>
+                  <View style={{ flex: 1, marginLeft: 10 }}>
+                    <Text style={styles.taskTitle}>{t.subject_name || t.title || "Study Block"}</Text>
+                    <Text style={styles.taskObj}>{t.learning_objective || t.reason_text || "Focused syllabus revision"}</Text>
+                  </View>
+                  <View style={[styles.taskStatusPill, t.is_completed && { backgroundColor: "#DCFCE7" }]}>
+                    <Text style={[styles.taskStatusText, t.is_completed && { color: "#15803D" }]}>
+                      {t.is_completed ? "Done" : "Pending"}
+                    </Text>
+                  </View>
+                </View>
+                <View style={styles.taskMetaRow}>
+                  <Text style={styles.taskMetaChip}>{t.estimated_minutes || 15} mins</Text>
+                  <Text style={styles.taskMetaChip}>{(t.difficulty || "Medium").toUpperCase()}</Text>
+                  <Text style={styles.taskMetaChip}>{t.recommended_question_count || 5} Qs Practice</Text>
+                  <TouchableOpacity
+                    style={styles.taskStartBtn}
+                    onPress={() => {
+                      setAiInput(`${t.subject_name || t.title} ke exam-important topics aur practice questions samjhaiye.`);
+                      setScreen("ai");
+                    }}
+                  >
+                    <Text style={styles.taskStartBtnText}>Start →</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ))
+          )}
+        </View>
+      </ScrollView>
+    );
+  };
+
+  // ── NATIVE PERFORMANCE ANALYTICS (ZERO RAW JSON) ──────────────────────────
+  const renderPerformance = () => {
+    const summary = perfData?.summary || perfData || {};
+    const accuracy = Math.round(Number(summary.overall_accuracy ?? summary.accuracy_percentage ?? 0));
+    const testsDone = Number(summary.tests_completed ?? summary.total_attempts ?? 0);
+    const avgScore = Math.round(Number(summary.average_score ?? summary.avg_percentage ?? 0));
+    const subjects: any[] = Array.isArray(perfData?.subjects || perfData?.subject_breakdown)
+      ? (perfData?.subjects || perfData?.subject_breakdown)
+      : [];
+    return (
+      <ScrollView style={{ flex: 1, backgroundColor: PALETTE.bg }} contentContainerStyle={{ paddingBottom: 110 }}>
+        <View style={styles.subHeader}>
+          <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+          <Text style={styles.subHeaderTitle}>My Performance</Text>
+          <View style={{ width: 24 }} />
+        </View>
+        <View style={styles.bodyPad}>
+          <View style={styles.kpiRow}>
+            <View style={[styles.kpiCard, { backgroundColor: "#DBEAFE" }]}>
+              <Text style={[styles.kpiVal, { color: "#1D4ED8" }]}>{accuracy}%</Text>
+              <Text style={styles.kpiLbl}>Accuracy</Text>
+            </View>
+            <View style={[styles.kpiCard, { backgroundColor: "#DCFCE7" }]}>
+              <Text style={[styles.kpiVal, { color: "#15803D" }]}>{testsDone}</Text>
+              <Text style={styles.kpiLbl}>Tests Taken</Text>
+            </View>
+            <View style={[styles.kpiCard, { backgroundColor: "#EDE9FE" }]}>
+              <Text style={[styles.kpiVal, { color: "#6D28D9" }]}>{avgScore}%</Text>
+              <Text style={styles.kpiLbl}>Avg Score</Text>
+            </View>
+          </View>
+
+          <View style={[styles.card, { marginTop: 14 }]}>
+            <Text style={styles.secTitle}>Subject-Wise Progress</Text>
+            {subjects.length === 0 ? (
+              <Text style={{ color: PALETTE.slate, marginTop: 8, lineHeight: 20 }}>
+                Abhi tak koi Mock Test complete nahi hua hai. Pehla Mock Test dete hi aapka real subject-wise graph aur accuracy yahan live dikhega.
+              </Text>
+            ) : (
+              subjects.map((s, idx) => (
+                <View key={idx} style={styles.profMenuRow}>
+                  <Text style={[styles.profMenuTitle, { flex: 1 }]}>{s.subject_name || s.name || "Subject"}</Text>
+                  <Text style={{ color: PALETTE.royalBright, fontWeight: "900" }}>{Math.round(Number(s.accuracy || s.score || 0))}%</Text>
+                </View>
+              ))
+            )}
+            <TouchableOpacity style={[styles.primaryBtn, { marginTop: 14 }]} onPress={() => setScreen("practice")}>
+              <Text style={styles.primaryBtnText}>Take Mock Test Now →</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </ScrollView>
+    );
+  };
+
+  // ── NATIVE AI TOPPER COACH (ZERO RAW JSON) ────────────────────────────────
+  const renderCoach = () => {
+    const tips: string[] = Array.isArray(coachData?.recommendations || coachData?.tips)
+      ? (coachData?.recommendations || coachData?.tips).map((x: any) => (typeof x === "string" ? x : x.title || x.message || ""))
+      : [
+          "Roz kam se kam 1 subject ka 15-minute AI Teacher revision karein.",
+          "Har week 2 CBT Mock Tests dekar Leaderboard me apna rank check karein.",
+          "Weak topics ko My Notes me save karein aur exam se pehle revise karein.",
+        ];
+    return (
+      <ScrollView style={{ flex: 1, backgroundColor: PALETTE.bg }} contentContainerStyle={{ paddingBottom: 110 }}>
+        <View style={styles.subHeader}>
+          <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+          <Text style={styles.subHeaderTitle}>AI Topper Coach</Text>
+          <View style={{ width: 24 }} />
+        </View>
+        <View style={styles.bodyPad}>
+          <View style={styles.plannerHeroCard}>
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <Image source={ICON_TOOL_COACH} style={{ width: 44, height: 44, marginRight: 12 }} resizeMode="contain" />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.plannerHeroTitle}>Personal Topper Strategy</Text>
+                <Text style={styles.plannerHeroSub}>{activeScopeSummary || "All-India Smart Preparation"}</Text>
+              </View>
+            </View>
+          </View>
+          <View style={[styles.card, { marginTop: 14 }]}>
+            <Text style={styles.secTitle}>Today's Action Steps</Text>
+            {tips.filter(Boolean).map((tip, i) => (
+              <View key={i} style={styles.coachTipRow}>
+                <View style={styles.taskNumCircle}><Text style={styles.taskNumText}>{i + 1}</Text></View>
+                <Text style={{ flex: 1, marginLeft: 10, color: PALETTE.ink, fontSize: 14, lineHeight: 20 }}>{tip}</Text>
+              </View>
+            ))}
+            <TouchableOpacity style={[styles.primaryBtn, { marginTop: 14 }]} onPress={() => setScreen("ai")}>
+              <Text style={styles.primaryBtnText}>Ask AI Coach Directly →</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </ScrollView>
+    );
+  };
+
+  // ── NATIVE REFER & EARN (ZERO RAW JSON) ───────────────────────────────────
+  const renderRefer = () => {
+    const refCode = referralData?.referral_code || referralData?.code || `SV-${String(user?.id || "TOPPER").slice(0, 6).toUpperCase()}`;
+    const invited = Number(referralData?.total_referrals ?? referralData?.invited_count ?? 0);
+    return (
+      <ScrollView style={{ flex: 1, backgroundColor: PALETTE.bg }} contentContainerStyle={{ paddingBottom: 110 }}>
+        <View style={styles.subHeader}>
+          <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+          <Text style={styles.subHeaderTitle}>Refer & Earn</Text>
+          <View style={{ width: 24 }} />
+        </View>
+        <View style={styles.bodyPad}>
+          <View style={[styles.plannerHeroCard, { backgroundColor: PALETTE.purple }]}>
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <Image source={ICON_TOOL_REFER} style={{ width: 46, height: 46, marginRight: 12 }} resizeMode="contain" />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.plannerHeroTitle}>Invite Friends, Unlock Bonus AI Tickets!</Text>
+                <Text style={styles.plannerHeroSub}>Apne dosto ko StudyVerse AI share karein</Text>
+              </View>
+            </View>
+            <View style={styles.refCodeBox}>
+              <Text style={{ color: "#E9D5FF", fontSize: 11, fontWeight: "700" }}>YOUR REFERRAL CODE</Text>
+              <Text style={{ color: PALETTE.gold, fontSize: 22, fontWeight: "900", letterSpacing: 2, marginTop: 4 }}>{refCode}</Text>
+            </View>
+          </View>
+          <View style={[styles.card, { marginTop: 14 }]}>
+            <Text style={styles.secTitle}>Referral Summary</Text>
+            <View style={styles.profMenuRow}>
+              <Text style={[styles.profMenuTitle, { flex: 1 }]}>Friends Joined</Text>
+              <Text style={{ color: PALETTE.royalBright, fontWeight: "900", fontSize: 16 }}>{invited}</Text>
+            </View>
+            <View style={[styles.profMenuRow, { borderBottomWidth: 0 }]}>
+              <Text style={[styles.profMenuTitle, { flex: 1 }]}>Reward Status</Text>
+              <Text style={{ color: PALETTE.success, fontWeight: "800" }}>Active</Text>
+            </View>
+          </View>
+        </View>
+      </ScrollView>
+    );
+  };
+
+  // ── VIP PRIVATE LIVE CLASS (₹2,999 SUBSCRIPTION GATE) ─────────────────────
+  const renderLiveClass = () => {
+    const unlocked = Boolean(mySub?.has_live_class) || Number(mySub?.price_inr || 0) >= 2999;
+    const studentSubjects: string[] = Array.isArray((profile as any)?.subjects) && (profile as any).subjects.length > 0
+      ? (profile as any).subjects
+      : ["Mathematics", "Science / GS", "Hindi / English", "Current Affairs & PYQ"];
+
+    return (
+      <ScrollView style={{ flex: 1, backgroundColor: PALETTE.bg }} contentContainerStyle={{ paddingBottom: 110 }}>
+        <View style={styles.subHeader}>
+          <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+          <Text style={styles.subHeaderTitle}>VIP Private Live Class</Text>
+          <View style={{ width: 24 }} />
+        </View>
+
+        <View style={styles.bodyPad}>
+          {/* Top VIP Live Banner */}
+          <View style={styles.liveHeroCard}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <View style={styles.liveBadgePill}>
+                <View style={styles.liveRedDot} />
+                <Text style={styles.liveBadgeText}>{unlocked ? "VIP BATCH UNLOCKED" : "EXCLUSIVE PRIVATE BATCH"}</Text>
+              </View>
+              <Text style={{ color: PALETTE.gold, fontWeight: "900", fontSize: 18 }}>₹2,999</Text>
+            </View>
+
+            <View style={{ flexDirection: "row", alignItems: "center", marginTop: 14 }}>
+              <Image source={ICON_TOOL_LIVE} style={{ width: 54, height: 54, marginRight: 14 }} resizeMode="contain" />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.liveHeroTitle}>Exam-Focused Private Live Class</Text>
+                <Text style={styles.liveHeroSub}>
+                  Rozana ek-ek subject ki live class — sirf Exam me aane wale Most Important Questions & Answers padhaye jayenge!
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          {!unlocked ? (
+            <>
+              <View style={[styles.card, { marginTop: 14 }]}>
+                <Text style={styles.secTitle}>Is ₹2,999 VIP Batch me Kya Milega?</Text>
+                {[
+                  "Daily 1-by-1 Subject Private Live Class (100% Exam-Oriented)",
+                  "Sirf Exam me aane wale Most Important (VVI) Questions & Answers",
+                  "Subscription ke baad hamari team aapse direct contact karke Private Live Class me join karayegi",
+                  "120 Daily AI Teacher Tickets + Unlimited CBT Mock Tests & Class PDFs",
+                ].map((pt, i) => (
+                  <View key={i} style={styles.coachTipRow}>
+                    <View style={[styles.taskNumCircle, { backgroundColor: "#DC2626" }]}>
+                      <Text style={styles.taskNumText}>{i + 1}</Text>
+                    </View>
+                    <Text style={{ flex: 1, marginLeft: 10, color: PALETTE.ink, fontSize: 13.5, lineHeight: 20, fontWeight: "600" }}>{pt}</Text>
+                  </View>
+                ))}
+
+                {!!subMsg && <Text style={[styles.errorText, { marginTop: 8 }]}>{subMsg}</Text>}
+
+                <TouchableOpacity
+                  style={[styles.goldCta, { marginTop: 16, width: "100%", alignItems: "center" }]}
+                  onPress={() => handleStartPlanPurchase("live-class-2999")}
+                >
+                  <Text style={styles.goldCtaText}>Unlock VIP Live Class — ₹2,999 →</Text>
+                </TouchableOpacity>
+                <Text style={{ textAlign: "center", color: PALETTE.muted, fontSize: 11, marginTop: 8 }}>
+                  Instant activation • Secure Razorpay UPI / Card Payment
+                </Text>
+              </View>
+            </>
+          ) : (
+            <>
+              {/* Unlocked VIP Batch Details Card */}
+              <View style={[styles.card, { marginTop: 14, borderWidth: 1.5, borderColor: "#16A34A" }]}>
+                <Text style={[styles.secTitle, { color: "#15803D" }]}>Aapka VIP Live Class Slot Active Hai!</Text>
+                <Text style={{ color: PALETTE.slate, marginTop: 6, lineHeight: 20 }}>
+                  Hamari team aapki niche di gayi details par aapse direct contact karke aapko Private Live Class group/link me join karayegi.
+                </Text>
+
+                <View style={styles.liveDetailBox}>
+                  <Text style={styles.liveDetailLine}>Student Name: <Text style={{ fontWeight: "900", color: PALETTE.ink }}>{displayName}</Text></Text>
+                  <Text style={styles.liveDetailLine}>Email: <Text style={{ fontWeight: "800", color: PALETTE.ink }}>{user?.email || "-"}</Text></Text>
+                  <Text style={styles.liveDetailLine}>Phone: <Text style={{ fontWeight: "800", color: PALETTE.ink }}>{(user as any)?.phone || "Add phone in Profile Edit"}</Text></Text>
+                  <Text style={styles.liveDetailLine}>Target Exam: <Text style={{ fontWeight: "800", color: PALETTE.royalBright }}>{activeScopeSummary || "Selected Syllabus"}</Text></Text>
+                  <Text style={styles.liveDetailLine}>Batch Status: <Text style={{ fontWeight: "900", color: "#15803D" }}>ACTIVE (₹2,999 VIP)</Text></Text>
+                </View>
+
+                {!(user as any)?.phone && (
+                  <TouchableOpacity
+                    style={[styles.primaryBtn, { marginTop: 12 }]}
+                    onPress={() => {
+                      setEditNameInput(user?.full_name || displayName || "");
+                      setEditPhoneInput("");
+                      setEditProfileMsg("");
+                      setEditProfileOpen(true);
+                    }}
+                  >
+                    <Text style={styles.primaryBtnText}>Add Mobile Number for Live Class Contact</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+
+              {/* Daily 1-by-1 Subject Schedule */}
+              <View style={[styles.card, { marginTop: 14 }]}>
+                <Text style={styles.secTitle}>Daily 1-by-1 Subject Live Schedule</Text>
+                {studentSubjects.map((subj, idx) => (
+                  <View key={subj} style={styles.profMenuRow}>
+                    <View style={[styles.taskNumCircle, { backgroundColor: PALETTE.royalBright }]}>
+                      <Text style={styles.taskNumText}>{idx + 1}</Text>
+                    </View>
+                    <View style={{ flex: 1, marginLeft: 12 }}>
+                      <Text style={styles.profMenuTitle}>{subj}</Text>
+                      <Text style={styles.profMenuSub}>Private VVI Exam Questions & Answer Session</Text>
+                    </View>
+                    <Text style={{ color: "#DC2626", fontWeight: "900", fontSize: 11 }}>LIVE</Text>
+                  </View>
+                ))}
+              </View>
+            </>
+          )}
+        </View>
+      </ScrollView>
+    );
+  };
 
   const renderSubscription = () => (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
@@ -1668,12 +2352,55 @@ export default function App() {
       {screen === "profile" && renderProfile()}
       {screen === "settings" && renderSettings()}
       {screen === "subscription" && renderSubscription()}
-      {screen === "planner" && renderGenericDataScreen("📅 Study Planner", planData, "Today's plan load ho raha hai...")}
-      {screen === "performance" && renderGenericDataScreen("🏆 Performance", perfData, "Performance analytics load ho raha hai...")}
-      {screen === "coach" && renderGenericDataScreen("🎯 AI Topper Coach", coachData, "AI Coach overview load ho raha hai...")}
-      {screen === "refer" && renderGenericDataScreen("🎁 Refer & Earn", referralData, "Referral dashboard load ho raha hai...")}
+      {screen === "planner" && renderPlanner()}
+      {screen === "performance" && renderPerformance()}
+      {screen === "coach" && renderCoach()}
+      {screen === "refer" && renderRefer()}
+      {screen === "live_class" && renderLiveClass()}
 
       {screen !== "leaderboard" && renderBottomNav()}
+
+      {/* EDIT PROFILE NAME & PHONE MODAL */}
+      <Modal visible={editProfileOpen} animationType="fade" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { maxHeight: 380 }]}>
+            <Text style={styles.secTitle}>Edit Profile Details</Text>
+            <Text style={{ color: PALETTE.muted, fontSize: 12, marginTop: 4, marginBottom: 12 }}>
+              Apna naam aur contact mobile number update karein.
+            </Text>
+            <TextInput
+              style={styles.input}
+              placeholder="Full Name (e.g. Saheb Kumar)"
+              value={editNameInput}
+              onChangeText={setEditNameInput}
+            />
+            <TextInput
+              style={styles.input}
+              placeholder="10-Digit Mobile Number (Live Class contact ke liye)"
+              keyboardType="phone-pad"
+              maxLength={10}
+              value={editPhoneInput}
+              onChangeText={setEditPhoneInput}
+            />
+            {!!editProfileMsg && <Text style={styles.errorText}>{editProfileMsg}</Text>}
+            <View style={{ flexDirection: "row", marginTop: 8 }}>
+              <TouchableOpacity
+                style={[styles.whiteOutlineBtn, { flex: 1, marginRight: 8 }]}
+                onPress={() => setEditProfileOpen(false)}
+              >
+                <Text style={{ color: PALETTE.slate, fontWeight: "800" }}>Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.primaryBtn, { flex: 1 }]}
+                onPress={handleSaveProfileEdit}
+                disabled={editProfileSaving}
+              >
+                <Text style={styles.primaryBtnText}>{editProfileSaving ? "Saving..." : "Save Changes"}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
 
       {/* STATE PICKER MODAL (ALL 28 STATES + 8 UTs) */}
       <Modal visible={stateModalOpen} animationType="slide" transparent>
@@ -1794,7 +2521,11 @@ const styles = StyleSheet.create({
   splashRoot: { flex: 1, backgroundColor: PALETTE.royalDeep, justifyContent: "space-between" },
   splashCenter: { flex: 1, alignItems: "center", justifyContent: "center" },
   splashLogoImg: { width: 170, height: 170, borderRadius: 34 },
-  heroMascotImg: { width: 108, height: 120, borderRadius: 20, marginLeft: 8, borderWidth: 2, borderColor: "rgba(255,208,0,0.65)" },
+  heroMascotImg: { width: 118, height: 126, borderRadius: 18, marginLeft: 4 },
+  toolVectorIcon: { width: 38, height: 38, marginRight: 10 },
+  catVectorIcon: { width: 34, height: 34, marginRight: 9 },
+  catChevronCircle: { width: 22, height: 22, borderRadius: 11, backgroundColor: "rgba(255,255,255,0.92)", alignItems: "center", justifyContent: "center", marginLeft: 4 },
+  navVectorIcon: { width: 24, height: 24, marginBottom: 2 },
   toolIconImg: { width: 42, height: 42, borderRadius: 12, marginRight: 10 },
   toolBadgeBox: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center", marginRight: 10 },
   toolBadgeText: { color: "#FFF", fontWeight: "900", fontSize: 12 },
@@ -2090,4 +2821,82 @@ const styles = StyleSheet.create({
     borderWidth: 1, borderColor: PALETTE.border, marginBottom: 6, backgroundColor: "#F8FAFC",
   },
   subjectRowOn: { borderColor: PALETTE.success, backgroundColor: "#F0FDF4" },
+  // Premium Profile Styles
+  profHeroHeader: { backgroundColor: PALETTE.royalDeep, paddingTop: 14, paddingHorizontal: 18, paddingBottom: 22, borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
+  profTopBar: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginBottom: 16 },
+  profTopTitle: { color: "#FFFFFF", fontSize: 20, fontWeight: "900" },
+  profGearBtn: { width: 38, height: 38, borderRadius: 19, backgroundColor: "rgba(255,255,255,0.16)", alignItems: "center", justifyContent: "center" },
+  profIdentityRow: { flexDirection: "row", alignItems: "center" },
+  profAvatarImg: { width: 68, height: 68, borderRadius: 34, borderWidth: 2.5, borderColor: PALETTE.gold, backgroundColor: PALETTE.royalBright },
+  profUserName: { color: "#FFFFFF", fontSize: 20, fontWeight: "900" },
+  profUserEmail: { color: "#CBD5E1", fontSize: 12, marginTop: 2 },
+  profPlanPill: { flexDirection: "row", alignItems: "center", alignSelf: "flex-start", backgroundColor: "rgba(255,208,0,0.18)", borderWidth: 1, borderColor: "rgba(255,208,0,0.6)", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, marginTop: 8 },
+  profPlanPillText: { color: PALETTE.gold, fontSize: 11, fontWeight: "800" },
+  profStatsRow: { flexDirection: "row", backgroundColor: "rgba(255,255,255,0.12)", borderRadius: 18, marginTop: 18, paddingVertical: 12 },
+  profStatBox: { flex: 1, alignItems: "center" },
+  profStatDivider: { borderLeftWidth: 1, borderRightWidth: 1, borderColor: "rgba(255,255,255,0.2)" },
+  profStatVal: { color: "#FFFFFF", fontSize: 16, fontWeight: "900" },
+  profStatLbl: { color: "#CBD5E1", fontSize: 11, marginTop: 2, fontWeight: "600" },
+  profScopeCard: { flexDirection: "row", alignItems: "center", backgroundColor: "#FFFFFF", marginHorizontal: 16, marginTop: 14, padding: 14, borderRadius: 18, elevation: 2 },
+  profScopeLabel: { fontSize: 11, color: PALETTE.muted, fontWeight: "700" },
+  profScopeValue: { fontSize: 14, color: PALETTE.ink, fontWeight: "800", marginTop: 2 },
+  profChangeChip: { backgroundColor: "#DBEAFE", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 },
+  profChangeChipText: { color: PALETTE.royalBright, fontSize: 12, fontWeight: "800" },
+  profUpgradeCard: { flexDirection: "row", alignItems: "center", backgroundColor: PALETTE.purple, marginHorizontal: 16, marginTop: 12, marginBottom: 12, padding: 14, borderRadius: 18, elevation: 3 },
+  profUpgradeTitle: { color: "#FFFFFF", fontSize: 14, fontWeight: "900" },
+  profUpgradeSub: { color: "#E9D5FF", fontSize: 11, marginTop: 2 },
+  profMenuRow: { flexDirection: "row", alignItems: "center", paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: "#F1F5F9" },
+  profMenuIconWrap: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  profMenuTitle: { fontSize: 14, fontWeight: "800", color: PALETTE.ink },
+  profMenuSub: { fontSize: 11, color: PALETTE.muted, marginTop: 1 },
+  profLogoutBtn: { flexDirection: "row", alignItems: "center", justifyContent: "center", marginHorizontal: 16, marginTop: 14, paddingVertical: 14, borderRadius: 16, backgroundColor: "#FEF2F2", borderWidth: 1, borderColor: "#FECACA" },
+  profLogoutText: { color: PALETTE.danger, fontSize: 14, fontWeight: "800" },
+
+  // 3D Avatar Switcher & Edit Name
+  profEditNameBtn: { marginLeft: 8, backgroundColor: "rgba(255,255,255,0.22)", paddingHorizontal: 10, paddingVertical: 3, borderRadius: 999 },
+  profEditNameText: { color: "#FFFFFF", fontSize: 11, fontWeight: "800" },
+  avatarPickerRow: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", marginTop: 14, backgroundColor: "rgba(255,255,255,0.1)", borderRadius: 16, paddingHorizontal: 12, paddingVertical: 8 },
+  avatarPickerLabel: { color: "#E2E8F0", fontSize: 12, fontWeight: "800" },
+  avatarChoiceWrap: { width: 38, height: 38, borderRadius: 19, marginLeft: 8, borderWidth: 2, borderColor: "transparent", overflow: "hidden" },
+  avatarChoiceActive: { borderColor: PALETTE.gold, transform: [{ scale: 1.08 }] },
+  avatarChoiceImg: { width: "100%", height: "100%" },
+  // Native Planner / Performance / Coach / Refer / Live Class
+  plannerHeroCard: { backgroundColor: PALETTE.royalDeep, borderRadius: 20, padding: 16, elevation: 3 },
+  plannerHeroTitle: { color: "#FFFFFF", fontSize: 16, fontWeight: "900" },
+  plannerHeroSub: { color: "#CBD5E1", fontSize: 12, marginTop: 3 },
+  plannerHeroNote: { color: PALETTE.gold, fontSize: 12, fontWeight: "700", marginTop: 10 },
+  taskCard: { backgroundColor: "#FFFFFF", borderRadius: 18, padding: 14, marginBottom: 12, elevation: 2 },
+  taskCardTop: { flexDirection: "row", alignItems: "flex-start" },
+  taskNumCircle: { width: 28, height: 28, borderRadius: 14, backgroundColor: PALETTE.royalBright, alignItems: "center", justifyContent: "center" },
+  taskNumText: { color: "#FFFFFF", fontWeight: "900", fontSize: 12 },
+  taskTitle: { fontSize: 15, fontWeight: "900", color: PALETTE.ink },
+  taskObj: { fontSize: 12, color: PALETTE.slate, marginTop: 2, lineHeight: 17 },
+  taskStatusPill: { backgroundColor: "#FEF3C7", paddingHorizontal: 9, paddingVertical: 4, borderRadius: 999 },
+  taskStatusText: { color: "#B45309", fontSize: 11, fontWeight: "800" },
+  taskMetaRow: { flexDirection: "row", alignItems: "center", flexWrap: "wrap", marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: "#F1F5F9" },
+  taskMetaChip: { backgroundColor: "#F1F5F9", color: PALETTE.slate, fontSize: 11, fontWeight: "700", paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, marginRight: 6 },
+  taskStartBtn: { marginLeft: "auto", backgroundColor: PALETTE.royalBright, paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999 },
+  taskStartBtnText: { color: "#FFFFFF", fontSize: 11, fontWeight: "800" },
+  kpiRow: { flexDirection: "row", justifyContent: "space-between" },
+  kpiCard: { flex: 1, borderRadius: 16, padding: 14, alignItems: "center", marginHorizontal: 4 },
+  kpiVal: { fontSize: 22, fontWeight: "900" },
+  kpiLbl: { fontSize: 11, color: PALETTE.slate, fontWeight: "700", marginTop: 3 },
+  coachTipRow: { flexDirection: "row", alignItems: "flex-start", marginTop: 12 },
+  refCodeBox: { marginTop: 14, backgroundColor: "rgba(0,0,0,0.22)", borderRadius: 14, padding: 14, alignItems: "center", borderWidth: 1, borderColor: "rgba(255,208,0,0.5)" },
+  liveHeroCard: { backgroundColor: "#1E1B4B", borderRadius: 22, padding: 18, borderWidth: 1.5, borderColor: PALETTE.gold, elevation: 4 },
+  liveBadgePill: { flexDirection: "row", alignItems: "center", backgroundColor: "rgba(220,38,38,0.22)", borderWidth: 1, borderColor: "#EF4444", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4 },
+  liveRedDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#EF4444", marginRight: 6 },
+  liveBadgeText: { color: "#FCA5A5", fontSize: 10, fontWeight: "900", letterSpacing: 0.5 },
+  liveHeroTitle: { color: "#FFFFFF", fontSize: 17, fontWeight: "900" },
+  liveHeroSub: { color: "#E2E8F0", fontSize: 12.5, marginTop: 4, lineHeight: 18 },
+  liveDetailBox: { backgroundColor: "#F8FAFC", borderRadius: 14, padding: 12, marginTop: 12, borderWidth: 1, borderColor: "#E2E8F0" },
+  liveDetailLine: { fontSize: 13, color: PALETTE.slate, marginVertical: 3 },
+
+  // Swipeable Hero Banner Carousel
+  promoBannerSlide: { height: 158, borderRadius: 22, overflow: "hidden", backgroundColor: "#0A2472", borderWidth: 1.5, borderColor: "rgba(255,208,0,0.55)", elevation: 4 },
+  promoBannerImg: { width: "100%", height: "100%" },
+  bannerDotsRow: { flexDirection: "row", justifyContent: "center", alignItems: "center", marginTop: 10 },
+  bannerDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.35)", marginHorizontal: 4 },
+  bannerDotActive: { width: 22, backgroundColor: PALETTE.gold },
+
 });

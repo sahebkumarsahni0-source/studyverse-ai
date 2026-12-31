@@ -34,7 +34,7 @@ class StudyVerseV4EnterpriseTests(TestCase):
         self.assertEqual(res.status_code, 200)
         plans = res.json()["data"]["plans"]
         prices = [int(float(p["price_inr"])) for p in plans]
-        self.assertEqual(prices, [0, 99, 299, 399, 499, 699, 799, 999, 1599, 1799, 1999])
+        self.assertEqual(prices, [0, 99, 299, 399, 499, 699, 799, 999, 1599, 1799, 1999, 2999])
 
         # Verify ₹99 plan has strict API cost ceiling <= ₹25 (protecting ₹60+ margin)
         plan_99 = next(p for p in plans if p["slug"] == "starter-99")

@@ -84,10 +84,30 @@ def logout_view(request):
     return api_response({"logged_out": True})
 
 
-@api_view(["GET"])
+@api_view(["GET", "PATCH"])
 @permission_classes([IsAuthenticated])
 def me_view(request):
-    return api_response(_user_payload(request.user))
+    user = request.user
+    if request.method == "PATCH":
+        updated_fields = []
+        if "full_name" in request.data:
+            new_name = str(request.data.get("full_name") or "").strip()[:120]
+            if not new_name:
+                return api_response(None, success=False, error_code="INVALID_NAME", error_message="Name khali nahi ho sakta.", status_code=400)
+            user.full_name = new_name
+            updated_fields.append("full_name")
+        if "phone" in request.data:
+            raw_phone = "".join(ch for ch in str(request.data.get("phone") or "") if ch.isdigit())
+            if raw_phone and len(raw_phone) == 12 and raw_phone.startswith("91"):
+                raw_phone = raw_phone[2:]
+            if raw_phone and (len(raw_phone) != 10 or raw_phone[0] not in "6789"):
+                return api_response(None, success=False, error_code="INVALID_PHONE", error_message="Valid 10-digit Indian mobile number dalein.", status_code=400)
+            if hasattr(user, "phone"):
+                user.phone = raw_phone
+                updated_fields.append("phone")
+        if updated_fields:
+            user.save(update_fields=updated_fields)
+    return api_response(_user_payload(user))
 
 
 @api_view(["GET"])

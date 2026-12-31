@@ -1,3 +1,4 @@
+from rest_framework.permissions import IsAuthenticated
 """Unified Admin Control Center Overview API (real live DB metrics, zero fake numbers)."""
 from django.db import connection, transaction
 from django.shortcuts import get_object_or_404
@@ -232,3 +233,67 @@ def admin_resolve_security_threat(request, pk):
     alert.is_resolved = True
     alert.save(update_fields=["is_resolved", "updated_at"])
     return api_response({"id": str(alert.id), "is_resolved": True})
+
+
+@api_view(["GET", "POST"])
+@permission_classes([IsAuthenticated])
+def home_banners_view(request):
+    """GET: active Home carousel banners for students. POST: Admin adds a new Home banner."""
+    from .models import HomeBanner
+    if request.method == "GET":
+        qs = HomeBanner.objects.filter(is_active=True).order_by("sort_order", "-created_at")
+        items = [
+            {
+                "id": str(b.id),
+                "title": b.title,
+                "subtitle": b.subtitle,
+                "image_url": b.image_url,
+                "target_screen": b.target_screen,
+                "sort_order": b.sort_order,
+                "is_active": b.is_active,
+            }
+            for b in qs
+        ]
+        return api_response({"banners": items})
+
+    # POST -> Admin only
+    from apps.accounts.models import UserRole
+    is_admin = request.user.is_staff or request.user.is_superuser or UserRole.objects.filter(
+        user=request.user, role__in=("super_admin", "admin")
+    ).exists()
+    if not is_admin:
+        return api_response(None, success=False, error_code="FORBIDDEN", error_message="Admin access required.", status_code=403)
+
+    title = str(request.data.get("title") or "").strip()[:160]
+    image_url = str(request.data.get("image_url") or "").strip()[:1000]
+    if not title or not image_url.startswith("http"):
+        return api_response(None, success=False, error_code="INVALID_BANNER", error_message="Valid title aur https:// image_url zaroori hai.", status_code=400)
+
+    banner = HomeBanner.objects.create(
+        title=title,
+        subtitle=str(request.data.get("subtitle") or "").strip()[:240],
+        image_url=image_url,
+        target_screen=str(request.data.get("target_screen") or "leaderboard").strip()[:40],
+        sort_order=int(request.data.get("sort_order") or 10),
+        is_active=bool(request.data.get("is_active", True)),
+    )
+    return api_response(
+        {"id": str(banner.id), "title": banner.title, "image_url": banner.image_url, "target_screen": banner.target_screen},
+        status_code=201,
+    )
+
+
+@api_view(["DELETE"])
+@permission_classes([IsAuthenticated])
+def delete_home_banner_view(request, pk):
+    from .models import HomeBanner
+    from apps.accounts.models import UserRole
+    is_admin = request.user.is_staff or request.user.is_superuser or UserRole.objects.filter(
+        user=request.user, role__in=("super_admin", "admin")
+    ).exists()
+    if not is_admin:
+        return api_response(None, success=False, error_code="FORBIDDEN", error_message="Admin access required.", status_code=403)
+    deleted, _ = HomeBanner.objects.filter(pk=pk).delete()
+    if not deleted:
+        return api_response(None, success=False, error_code="NOT_FOUND", error_message="Banner not found.", status_code=404)
+    return api_response({"deleted": True})
