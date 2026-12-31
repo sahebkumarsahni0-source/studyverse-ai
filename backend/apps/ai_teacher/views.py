@@ -8,6 +8,8 @@ from rest_framework.permissions import IsAuthenticated
 from apps.ai_core.unified_engine import answer_question_unified
 from apps.core.responses import api_response
 from apps.exams.models import Topic
+from apps.billing.plans_catalog import get_user_ticket_status
+from apps.personalization.services import get_or_create_profile
 from .models import AIConversation, AIMessage, RAGCitation, TeachingSession
 from .services import (
     evaluate_descriptive_answer,
@@ -25,6 +27,19 @@ def ask_ai_teacher(request):
     prompt = (request.data.get("prompt") or "").strip()
     if not prompt:
         return api_response(success=False, error={"code": "VALIDATION_ERROR", "message": "prompt is required."}, status=400)
+
+    # Server-side profit-protected AI Ticket Quota Gate (Free -> Upgrade prompt; Paid -> FUP cap)
+    ticket_status = get_user_ticket_status(request.user)
+    if ticket_status["upgrade_required"]:
+        return api_response(
+            success=False,
+            data={"ticket_status": ticket_status},
+            error={
+                "code": "UPGRADE_REQUIRED",
+                "message": ticket_status["upgrade_message"] or "Daily AI quota reached. Please upgrade your plan.",
+            },
+            status=402,
+        )
     conv_id = request.data.get("conversation_id")
     if conv_id:
         conv = get_object_or_404(AIConversation, pk=conv_id, owner=request.user)
@@ -40,9 +55,31 @@ def ask_ai_teacher(request):
     explicit_rag = request.data.get("use_rag")
     allow_live_search = bool(request.data.get("allow_live_search", True))
 
+    # Strict Syllabus Isolation: bind student's State + Exam/Board + Class + Subjects
+    scoped_prompt = prompt
+    try:
+        prof = get_or_create_profile(request.user)
+        scope_parts = []
+        if prof.selected_state:
+            scope_parts.append(f"State={prof.selected_state}")
+        if prof.selected_exam:
+            scope_parts.append(f"Exam/Board={prof.selected_exam}")
+        if prof.class_or_board:
+            scope_parts.append(f"Class/Level={prof.class_or_board}")
+        if prof.selected_subjects_json:
+            scope_parts.append(f"Subjects={', '.join(str(s) for s in prof.selected_subjects_json[:8])}")
+        if scope_parts:
+            scoped_prompt = (
+                f"[STRICT STUDENT SYLLABUS SCOPE: {' | '.join(scope_parts)}. "
+                f"Teach ONLY at this exact level/board; NEVER mix unrelated higher/competitive exams.]\n"
+                f"Student Question: {prompt}"
+            )
+    except Exception:
+        pass
+
     unified = answer_question_unified(
         request.user,
-        prompt,
+        scoped_prompt,
         language=conv.language,
         level=conv.level,
         allow_live_search=allow_live_search,

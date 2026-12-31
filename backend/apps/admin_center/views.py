@@ -14,7 +14,7 @@ from apps.knowledge_base.models import KnowledgeItem
 from apps.moderation.models import ModerationAction
 from apps.pdf_processing.models import PDFDocument, PDFPageResult
 from apps.question_bank.models import Question
-from apps.security.models import AuditLog
+from apps.security.models import AuditLog, SecurityAlert
 from apps.core.models import FeatureFlag
 from apps.support.models import SupportTicket
 
@@ -195,3 +195,40 @@ def admin_audit_logs(request):
         for log in qs[:limit]
     ]
     return api_response({"logs": logs})
+
+
+@api_view(["GET"])
+@permission_classes([require_permission("admin_center.view")])
+def admin_security_threats(request):
+    """Live Security Shield intrusion log showing caught attack attempts."""
+    qs = SecurityAlert.objects.order_by("-created_at")
+    unresolved_only = (request.GET.get("unresolved") or "").lower() in ("1", "true", "yes")
+    if unresolved_only:
+        qs = qs.filter(is_resolved=False)
+    alerts = [
+        {
+            "id": str(a.id),
+            "severity": a.severity,
+            "title": a.title,
+            "details": a.details,
+            "is_resolved": a.is_resolved,
+            "created_at": a.created_at.isoformat(),
+        }
+        for a in qs[:100]
+    ]
+    return api_response(
+        {
+            "total_alerts": SecurityAlert.objects.count(),
+            "unresolved_alerts": SecurityAlert.objects.filter(is_resolved=False).count(),
+            "alerts": alerts,
+        }
+    )
+
+
+@api_view(["POST"])
+@permission_classes([require_permission("admin_center.view")])
+def admin_resolve_security_threat(request, pk):
+    alert = get_object_or_404(SecurityAlert, pk=pk)
+    alert.is_resolved = True
+    alert.save(update_fields=["is_resolved", "updated_at"])
+    return api_response({"id": str(alert.id), "is_resolved": True})

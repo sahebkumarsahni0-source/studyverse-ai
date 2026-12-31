@@ -13,6 +13,8 @@ class StudentLearningProfile(TimeStampedUUIDModel):
     personalization_enabled = models.BooleanField(default=True)
     daily_study_minutes = models.PositiveSmallIntegerField(default=60)
     # Part B Student Intelligence fields (all backward-compatible defaults)
+    selected_state = models.CharField(max_length=32, blank=True, default="")
+    selected_category = models.CharField(max_length=64, blank=True, default="")
     selected_exam = models.CharField(max_length=64, blank=True, default="")
     class_or_board = models.CharField(max_length=64, blank=True, default="")
     selected_subjects_json = models.JSONField(default=list, blank=True)

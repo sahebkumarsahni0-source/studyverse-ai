@@ -1,11 +1,52 @@
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 
 from apps.accounts.permissions import require_permission
 from apps.core.responses import api_response
+from apps.personalization.services import get_or_create_profile
 from .models import PDFDocument, PDFExtractedQuestion, PDFStudyProgress
 from .services import approve_and_publish_pdf_question, get_next_pdf_question_for_student
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def student_scoped_pdf_library(request):
+    """Strictly scope visible PDFs to the student's selected Class/Exam/Subjects (zero cross-class leakage)."""
+    profile = get_or_create_profile(request.user)
+    class_filter = (request.GET.get("class_or_level") or profile.class_or_board or "").strip()
+    exam_filter = (request.GET.get("exam") or profile.selected_exam or "").strip()
+    subject_filter = (request.GET.get("subject") or "").strip()
+
+    qs = PDFDocument.objects.filter(status__in=("published", "preview_ready"))
+    if class_filter:
+        qs = qs.filter(Q(class_or_level__iexact=class_filter) | Q(class_or_level__icontains=class_filter))
+    elif exam_filter:
+        qs = qs.filter(Q(class_or_level__icontains=exam_filter) | Q(title__icontains=exam_filter))
+
+    if subject_filter:
+        qs = qs.filter(subject_name__icontains=subject_filter)
+    elif profile.selected_subjects_json:
+        sub_q = Q()
+        for s in profile.selected_subjects_json:
+            if isinstance(s, str) and s.strip():
+                sub_q |= Q(subject_name__icontains=s.strip())
+        if sub_q:
+            qs = qs.filter(sub_q)
+
+    docs = list(
+        qs.values(
+            "id", "title", "class_or_level", "subject_name", "total_pages", "processed_pages", "status", "created_at"
+        ).order_by("-created_at")[:100]
+    )
+    return api_response(
+        {
+            "scoped_class": class_filter,
+            "scoped_exam": exam_filter,
+            "documents": docs,
+        }
+    )
 
 
 @api_view(["GET"])

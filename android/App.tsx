@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Modal,
   SafeAreaView,
   ScrollView,
   StatusBar,
@@ -14,793 +15,2009 @@ import { mobileApi } from "./src/api/client";
 
 type Screen =
   | "splash"
-  | "onboarding"
   | "auth"
-  | "setup"
+  | "exam_hub"
   | "home"
   | "learn"
-  | "ai_teacher"
-  | "mock_test"
-  | "result"
-  | "performance"
+  | "ai"
+  | "practice"
+  | "diagnostic"
+  | "leaderboard"
   | "planner"
   | "notes"
+  | "pdfs"
+  | "performance"
+  | "coach"
   | "refer"
-  | "profile";
+  | "profile"
+  | "settings"
+  | "subscription"
+  | "result";
 
-interface MCQ { question_id: string; prompt_text: string; options: any; }
-interface MockTemplate { id: string; title: string; test_mode: string; duration_minutes: number; }
-const optionEntries = (raw: any): Array<{key:string;text:string}> => {
-  if (Array.isArray(raw)) return raw.map((v:any,i:number)=>typeof v === "string" ? {key:String.fromCharCode(65+i),text:v} : {key:String(v.key || v.value || String.fromCharCode(65+i)),text:String(v.text || v.label || v.value || "")});
-  if (raw && typeof raw === "object") return Object.entries(raw).map(([key,value])=>({key,text:String((value as any)?.text || value)}));
-  return [];
+type UserInfo = {
+  id: string;
+  email: string;
+  full_name: string;
+  roles: string[];
 };
 
-const ONBOARD_SLIDES = [
-  { title: "Learn with AI Teacher", sub: "Get personalized guidance and step-by-step explanation.", btn: "Next →", tag: "AI TUTOR" },
-  { title: "Prepare for Every Exam", sub: "From Class 1 to UPSC, All Exams in One Place.", btn: "Next →", tag: "ALL EXAMS" },
-  { title: "Track Your Progress and Achieve More", sub: "Monitor your performance and reach your goals.", btn: "Get Started", tag: "ANALYTICS" },
-];
+type ChatMessage = {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  meta?: string;
+};
 
-const C = {
-  navy: "#070B19",
-  navy2: "#131C3E",
-  purple: "#6D28D9",
-  purpleLight: "#7C3AED",
-  teal: "#0D9488",
-  bg: "#F4F6FB",
-  card: "#FFFFFF",
-  text: "#0F172A",
+type CatalogState = { code: string; name: string; name_hi?: string; board?: string };
+type CatalogCategory = { slug: string; name: string; subtitle: string; icon: string; tint: string; accent: string };
+type CatalogExam = {
+  slug: string;
+  name: string;
+  category: string;
+  authority: string;
+  states: string[];
+  subjects: string[];
+  badge: string;
+  accent: string;
+  popular: boolean;
+  has_classes: boolean;
+  classes: string[];
+  note?: string;
+};
+
+const PALETTE = {
+  royalDeep: "#0B2472",
+  royalMid: "#1236A3",
+  royalBright: "#1E4ED8",
+  purple: "#7C3AED",
+  purpleDeep: "#5B21B6",
+  gold: "#FACC15",
+  goldDark: "#CA8A04",
+  bg: "#F4F7FC",
+  white: "#FFFFFF",
+  ink: "#0F172A",
+  slate: "#475569",
   muted: "#64748B",
   border: "#E2E8F0",
+  success: "#16A34A",
   danger: "#DC2626",
-  success: "#059669",
 };
+
+const QUICK_TOOLS: Array<{
+  id: Screen;
+  title: string;
+  sub: string;
+  icon: string;
+  bg: string;
+  accent: string;
+}> = [
+  { id: "ai", title: "AI Teacher", sub: "Ask Anything", icon: "🤖", bg: "#E0ECFF", accent: "#1D4ED8" },
+  { id: "practice", title: "Mock Test", sub: "Take Test", icon: "📋", bg: "#DCFCE7", accent: "#15803D" },
+  { id: "planner", title: "Study Planner", sub: "Plan Your Study", icon: "📅", bg: "#FEF3C7", accent: "#B45309" },
+  { id: "diagnostic", title: "Diagnostic Test", sub: "Check Your Level", icon: "📊", bg: "#F3E8FF", accent: "#7C3AED" },
+  { id: "notes", title: "My Notes", sub: "Save Notes", icon: "📝", bg: "#D1FAE5", accent: "#047857" },
+  { id: "performance", title: "Performance", sub: "Track Progress", icon: "🏆", bg: "#DBEAFE", accent: "#1E40AF" },
+  { id: "pdfs", title: "Class PDFs", sub: "Scoped Notes", icon: "📄", bg: "#FCE7F3", accent: "#BE185D" },
+  { id: "leaderboard", title: "Leaderboard", sub: "Live Top Ranks", icon: "🥇", bg: "#EDE9FE", accent: "#6D28D9" },
+  { id: "coach", title: "Topper Coach", sub: "AI Study Coach", icon: "🎯", bg: "#FFEDD5", accent: "#C2410C" },
+  { id: "refer", title: "Refer & Earn", sub: "Invite Friends", icon: "🎁", bg: "#E0F2FE", accent: "#0369A1" },
+];
 
 export default function App() {
   const [screen, setScreen] = useState<Screen>("splash");
-  const [slideIdx, setSlideIdx] = useState(0);
+  const [user, setUser] = useState<UserInfo | null>(null);
+  const [profile, setProfile] = useState<Record<string, any> | null>(null);
 
-  // Auth State
-  const [authTab, setAuthTab] = useState<"login" | "register">("login");
+  // Auth state
+  const [authMode, setAuthMode] = useState<"login" | "register">("login");
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPass, setShowPass] = useState(false);
-  const [authMsg, setAuthMsg] = useState<string | null>(null);
-  const [authBusy, setAuthBusy] = useState(false);
-  const [userName, setUserName] = useState("Student");
+  const [showPassword, setShowPassword] = useState(false);
+  const [rememberMe, setRememberMe] = useState(true);
+  const [authLoading, setAuthLoading] = useState(false);
+  const [authError, setAuthError] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
 
-  // Setup State
-  const [studentType, setStudentType] = useState("School Student");
-  const [studentClass, setStudentClass] = useState("Class 10");
-  const [setupMessage, setSetupMessage] = useState("");
-  const [board, setBoard] = useState("Bihar Board");
-  const [exam, setExam] = useState("BPSC");
+  // All-India Exam Hub state (1000025127.png)
+  const [statesList, setStatesList] = useState<CatalogState[]>([]);
+  const [categoriesList, setCategoriesList] = useState<CatalogCategory[]>([]);
+  const [catalogExams, setCatalogExams] = useState<CatalogExam[]>([]);
+  const [popularExams, setPopularExams] = useState<CatalogExam[]>([]);
+  const [selectedStateCode, setSelectedStateCode] = useState("BR");
+  const [selectedCategorySlug, setSelectedCategorySlug] = useState("");
+  const [catalogSearch, setCatalogSearch] = useState("");
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [stateModalOpen, setStateModalOpen] = useState(false);
 
-  // AI Teacher State
+  // Cascading Exam -> Class -> Subject Selection Modal
+  const [setupExam, setSetupExam] = useState<CatalogExam | null>(null);
+  const [setupClass, setSetupClass] = useState("Class 10");
+  const [setupStream, setSetupStream] = useState("Science");
+  const [setupSubjects, setSetupSubjects] = useState<string[]>([]);
+  const [pickedSubjects, setPickedSubjects] = useState<string[]>([]);
+  const [setupSaving, setSetupSaving] = useState(false);
+  const [setupNotice, setSetupNotice] = useState("");
+
+  // Leaderboard state (1000025129.png + 1000025130.png)
+  const [lbPeriod, setLbPeriod] = useState<"all_time" | "month" | "week">("all_time");
+  const [lbData, setLbData] = useState<Record<string, any> | null>(null);
+  const [lbLoading, setLbLoading] = useState(false);
+
+  // AI Teacher state
+  const [aiMessages, setAiMessages] = useState<ChatMessage[]>([]);
   const [aiInput, setAiInput] = useState("");
-  const [aiConvId, setAiConvId] = useState<string | undefined>(undefined);
-  const [aiBusy, setAiBusy] = useState(false);
-  const [messages, setMessages] = useState<Array<{ role: "user" | "ai"; text: string }>>([
-    { role: "ai", text: "Hello! What would you like to learn today? Hindi, English ya Hinglish mein poochho." },
-  ]);
-  const [guidedSessionId, setGuidedSessionId] = useState("");
-  const [guidedQuestion, setGuidedQuestion] = useState<any>(null);
-  const [guidedFeedback, setGuidedFeedback] = useState("");
-  const [guidedSelected, setGuidedSelected] = useState("");
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiConversationId, setAiConversationId] = useState<string | undefined>(undefined);
+  const [aiLang, setAiLang] = useState<"hi" | "en">("hi");
 
-  // Part B diagnostic baseline — questions and scoring come from Django.
-  const [diagnosticId, setDiagnosticId] = useState("");
-  const [diagnosticQuestion, setDiagnosticQuestion] = useState<any>(null);
-  const [diagnosticSelected, setDiagnosticSelected] = useState("");
-  const [diagnosticResult, setDiagnosticResult] = useState<any>(null);
-  const [diagnosticMsg, setDiagnosticMsg] = useState("");
-  const [diagnosticBusy, setDiagnosticBusy] = useState(false);
-  const [diagnosticQuestionStartedAt, setDiagnosticQuestionStartedAt] = useState(Date.now());
-  const [liveDashboard, setLiveDashboard] = useState<any>(null);
-  const [liveRecommendations, setLiveRecommendations] = useState<any[]>([]);
-  const [performanceMsg, setPerformanceMsg] = useState("");
-  const [performanceReports, setPerformanceReports] = useState<any[]>([]);
-  const [referralInfo, setReferralInfo] = useState<any>(null);
-  const [referralMsg, setReferralMsg] = useState("");
+  // Mock Tests & Result state
+  const [mockTests, setMockTests] = useState<any[]>([]);
+  const [activeMock, setActiveMock] = useState<Record<string, any> | null>(null);
+  const [mockAnswers, setMockAnswers] = useState<Record<string, string>>({});
+  const [mockResult, setMockResult] = useState<Record<string, any> | null>(null);
+  const [mockLoading, setMockLoading] = useState(false);
+  const [mockStartMs, setMockStartMs] = useState<number>(0);
 
-  // Mock Test State
-  const [qIdx, setQIdx] = useState(0);
-  const [mockTemplates, setMockTemplates] = useState<MockTemplate[]>([]);
-  const [mockQuestions, setMockQuestions] = useState<MCQ[]>([]);
-  const [mockAttemptId, setMockAttemptId] = useState("");
-  const [mockResult, setMockResult] = useState<any>(null);
-  const [selectedTemplate, setSelectedTemplate] = useState("");
-  const [mockMessage, setMockMessage] = useState("");
-  const [answers, setAnswers] = useState<Record<string, string>>({});
-  const [marked, setMarked] = useState<Record<number, boolean>>({});
-  const [timerSec, setTimerSec] = useState(59 * 60 + 32);
-  const [paused, setPaused] = useState(false);
+  // Diagnostic state
+  const [diagSession, setDiagSession] = useState<Record<string, any> | null>(null);
+  const [diagReport, setDiagReport] = useState<Record<string, any> | null>(null);
+  const [diagLoading, setDiagLoading] = useState(false);
+  const [diagError, setDiagError] = useState("");
 
-  // Planner State
-  const [plannerTab, setPlannerTab] = useState<"today" | "week">("today");
-  const [tasks, setTasks] = useState<Array<{ id: string; title: string; done: boolean }>>([]);
-  const [plannerMessage, setPlannerMessage] = useState("");
-  const [newTask, setNewTask] = useState("");
-
-  // Notes State
-  const [noteFilter, setNoteFilter] = useState("All");
-  const [notes, setNotes] = useState<Array<{ id: string; title: string; body: string; cat: string }>>([]);
+  // Notes, Planner, PDFs, Performance, Coach, Referral state
+  const [notesList, setNotesList] = useState<any[]>([]);
   const [noteTitle, setNoteTitle] = useState("");
   const [noteBody, setNoteBody] = useState("");
+  const [planData, setPlanData] = useState<Record<string, any> | null>(null);
+  const [pdfDocs, setPdfDocs] = useState<any[]>([]);
+  const [perfData, setPerfData] = useState<Record<string, any> | null>(null);
+  const [coachData, setCoachData] = useState<Record<string, any> | null>(null);
+  const [referralData, setReferralData] = useState<Record<string, any> | null>(null);
+  const [plansList, setPlansList] = useState<any[]>([]);
+  const [mySub, setMySub] = useState<Record<string, any> | null>(null);
+  const [paymentHistory, setPaymentHistory] = useState<any[]>([]);
+  const [orderNotice, setOrderNotice] = useState("");
+  const [reminders, setReminders] = useState<any[]>([]);
+  const [phoneInput, setPhoneInput] = useState("");
+  const [showPhoneBox, setShowPhoneBox] = useState(false);
+  const [upgradeBanner, setUpgradeBanner] = useState("");
+  const [busyMsg, setBusyMsg] = useState("");
 
-  // Performance Tab
-  const [perfTab, setPerfTab] = useState<"weekly" | "monthly" | "all">("weekly");
-
+  // Boot: check session + load catalog
   useEffect(() => {
-    if (screen === "splash") {
-      const t = setTimeout(() => setScreen("onboarding"), 1500);
-      return () => clearTimeout(t);
+    let active = true;
+    (async () => {
+      const [meRes, catRes] = await Promise.all([
+        mobileApi.me(),
+        mobileApi.allIndiaCatalog("BR", "", ""),
+      ]);
+      if (!active) return;
+      if (catRes.success && catRes.data) {
+        setStatesList(catRes.data.states || []);
+        setCategoriesList(catRes.data.categories || []);
+        setCatalogExams(catRes.data.exams || []);
+        setPopularExams(catRes.data.popular_exams || []);
+      }
+      if (meRes.success && meRes.data?.id) {
+        setUser(meRes.data);
+        const profRes = await mobileApi.profile();
+        if (!active) return;
+        const p = profRes.success ? profRes.data : null;
+        setProfile(p);
+        if (p?.selected_state) setSelectedStateCode(p.selected_state);
+        setTimeout(() => {
+          if (!active) return;
+          if (p?.selected_exam) {
+            setScreen("home");
+          } else {
+            setScreen("exam_hub");
+          }
+        }, 1200);
+      } else {
+        setTimeout(() => {
+          if (active) setScreen("auth");
+        }, 1300);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Reload catalog whenever State / Category / Search changes
+  useEffect(() => {
+    if (screen !== "exam_hub" && screen !== "practice") return;
+    let alive = true;
+    (async () => {
+      setCatalogLoading(true);
+      const res = await mobileApi.allIndiaCatalog(selectedStateCode, selectedCategorySlug, catalogSearch);
+      if (alive && res.success && res.data) {
+        setStatesList(res.data.states || []);
+        setCategoriesList(res.data.categories || []);
+        setCatalogExams(res.data.exams || []);
+        setPopularExams(res.data.popular_exams || []);
+      }
+      if (alive) setCatalogLoading(false);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [screen, selectedStateCode, selectedCategorySlug, catalogSearch]);
+
+  // Load leaderboard whenever Home or Leaderboard screen is active
+  useEffect(() => {
+    if (!user || (screen !== "home" && screen !== "leaderboard")) return;
+    let alive = true;
+    (async () => {
+      setLbLoading(true);
+      const res = await mobileApi.leaderboard(lbPeriod, "");
+      if (alive && res.success) {
+        setLbData(res.data);
+      }
+      if (alive) setLbLoading(false);
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [user, screen, lbPeriod]);
+
+  // Load screen-specific live data
+  useEffect(() => {
+    if (!user) return;
+    if (screen === "practice") {
+      mobileApi.mockTestTemplates(profile?.selected_exam || "").then((r) => {
+        if (r.success && r.data?.mock_tests) setMockTests(r.data.mock_tests);
+      });
+    } else if (screen === "notes") {
+      mobileApi.notes().then((r) => {
+        if (r.success && r.data?.notes) setNotesList(r.data.notes);
+      });
+    } else if (screen === "planner") {
+      mobileApi.todayPlan().then((r) => {
+        if (r.success) setPlanData(r.data);
+      });
+    } else if (screen === "pdfs") {
+      mobileApi.scopedPdfs(profile?.class_or_board || "", profile?.selected_exam || "").then((r) => {
+        if (r.success && r.data?.documents) setPdfDocs(r.data.documents);
+      });
+    } else if (screen === "performance") {
+      mobileApi.studentDashboard().then((r) => {
+        if (r.success) setPerfData(r.data);
+      });
+    } else if (screen === "coach") {
+      mobileApi.coachOverview().then((r) => {
+        if (r.success) setCoachData(r.data);
+      });
+    } else if (screen === "home") {
+      mobileApi.studyReminders().then((r) => {
+        if (r.success && r.data?.reminders) setReminders(r.data.reminders);
+      });
+      mobileApi.mySubscription().then((r) => {
+        if (r.success && r.data?.subscription) setMySub(r.data.subscription);
+      });
+    } else if (screen === "subscription") {
+      mobileApi.billingPlans().then((r) => {
+        if (r.success && r.data?.plans) setPlansList(r.data.plans);
+      });
+      mobileApi.mySubscription().then((r) => {
+        if (r.success && r.data) {
+          setMySub(r.data.subscription);
+          setPaymentHistory(r.data.payment_history || []);
+        }
+      });
+    } else if (screen === "refer") {
+      mobileApi.referralDashboard().then((r) => {
+        if (r.success) setReferralData(r.data);
+      });
     }
-  }, [screen]);
+  }, [screen, user, profile?.selected_exam, profile?.class_or_board]);
 
-  useEffect(() => {
-    if (screen !== "mock_test" || paused || !mockAttemptId || mockResult) return;
-    const t = setInterval(() => setTimerSec((s) => (s > 0 ? s - 1 : 0)), 1000);
-    return () => clearInterval(t);
-  }, [screen, paused, mockAttemptId, mockResult]);
+  const currentStateObj = useMemo(
+    () => statesList.find((s) => s.code === selectedStateCode) || { code: selectedStateCode, name: selectedStateCode === "BR" ? "Bihar" : "All India" },
+    [statesList, selectedStateCode]
+  );
 
-  useEffect(() => {
-    if (screen === "notes") {
-      mobileApi.notes().then(r => {
-        if (r.success) setNotes(((r.data as any).notes || []).map((n:any)=>({id:String(n.id),title:n.title,body:n.body||"",cat:n.topic_id ? "Linked Topic" : "General"})));
-      }).catch(() => {});
+  const displayName = user?.full_name || user?.email?.split("@")[0] || "Student";
+  const initials = useMemo(
+    () => displayName.split(/\s+/).map((p) => p[0]?.toUpperCase() || "").join("").slice(0, 2) || "S",
+    [displayName]
+  );
+
+  const activeScopeSummary = useMemo(() => {
+    const parts: string[] = [];
+    if (profile?.selected_state) {
+      const st = statesList.find((s) => s.code === profile.selected_state);
+      parts.push(st?.name || profile.selected_state);
     }
-  }, [screen]);
+    if (profile?.selected_exam) parts.push(profile.selected_exam.toUpperCase().replace(/-/g, " "));
+    if (profile?.class_or_board) parts.push(profile.class_or_board);
+    return parts.join(" • ");
+  }, [profile, statesList]);
 
-  useEffect(() => {
-    if (screen === "planner") {
-      const load = plannerTab === "today" ? mobileApi.todayPlan() : mobileApi.weeklyPlan();
-      load.then(r => {
-        if (r.success) {
-          const data:any = r.data as any;
-          const plans = plannerTab === "today" ? (data.plan ? [data.plan] : []) : (data.plans || []);
-          const merged = plans.flatMap((p:any) => (p.tasks || []).map((t:any) => ({ id:String(t.id), title:`${t.scheduled_date || p.plan_date || ""} · ${t.subject_name || "Study"} · ${t.title} (${t.estimated_minutes || 0} min)`, done:t.status === "completed" || t.is_completed })));
-          setTasks(merged);
-          setPlannerMessage(plannerTab === "today" ? (plans.length ? "Today's adaptive plan loaded from server." : "No plan available yet.") : `${plans.length} saved daily plans loaded for this week.`);
-        } else setPlannerMessage(r.error?.message || "Planner unavailable.");
-      }).catch(() => setPlannerMessage("Planner backend unavailable."));
+  async function openExamSetup(ex: CatalogExam) {
+    setSetupExam(ex);
+    setSetupNotice("");
+    const defaultClass = ex.has_classes ? (profile?.class_or_board || "Class 10") : "";
+    setSetupClass(defaultClass);
+    const res = await mobileApi.examSubjects(ex.slug, defaultClass, setupStream);
+    if (res.success && res.data?.subjects) {
+      setSetupSubjects(res.data.subjects);
+      setPickedSubjects(res.data.subjects);
+    } else {
+      setSetupSubjects(ex.subjects || []);
+      setPickedSubjects(ex.subjects || []);
     }
-  }, [screen, plannerTab]);
+  }
 
-  useEffect(() => {
-    if (diagnosticQuestion) setDiagnosticQuestionStartedAt(Date.now());
-  }, [diagnosticQuestion]);
-
-  useEffect(() => {
-    if (screen === "refer") {
-      mobileApi.referralDashboard().then(r => { if (r.success) setReferralInfo(r.data); else setReferralMsg(r.error?.message || "Referral wallet unavailable."); }).catch(() => setReferralMsg("Referral service unavailable."));
+  async function refreshSetupSubjects(ex: CatalogExam, cls: string, stm: string) {
+    setSetupClass(cls);
+    setSetupStream(stm);
+    const res = await mobileApi.examSubjects(ex.slug, cls, stm);
+    if (res.success && res.data?.subjects) {
+      setSetupSubjects(res.data.subjects);
+      setPickedSubjects(res.data.subjects);
     }
-  }, [screen]);
+  }
 
-  useEffect(() => {
-    if (screen === "mock_test" && !mockAttemptId && mockTemplates.length === 0) {
-      mobileApi.mockTestTemplates().then(r => {
-        if (r.success) { const list = (r.data as any).mock_tests || []; setMockTemplates(list); if (list[0]) setSelectedTemplate(list[0].id); }
-        else setMockMessage(r.error?.message || "No published tests available.");
-      }).catch(() => setMockMessage("Mock Test backend unavailable."));
+  async function saveExamSelection() {
+    if (!setupExam) return;
+    setSetupSaving(true);
+    setSetupNotice("");
+    const payload = {
+      selected_state: selectedStateCode,
+      selected_category: setupExam.category,
+      selected_exam: setupExam.slug,
+      class_or_board: setupExam.has_classes ? setupClass : "",
+      selected_subjects: pickedSubjects,
+    };
+    const res = await mobileApi.updateProfile(payload);
+    setSetupSaving(false);
+    if (res.success && res.data) {
+      setProfile(res.data);
+      setSetupExam(null);
+      setScreen("home");
+    } else {
+      setSetupNotice(res.error?.message || "Selection save nahi ho paya. Dubara try karein.");
     }
-  }, [screen, mockAttemptId, mockTemplates.length]);
+  }
 
-  const submitAuth = async () => {
-    setAuthMsg(null);
-    if (!email.trim() || !password.trim()) {
-      setAuthMsg("Email aur password dono zaroori hain.");
+  async function handleAuthSubmit() {
+    setAuthError("");
+    setAuthNotice("");
+    const cleanEmail = email.trim().toLowerCase();
+    if (!cleanEmail || !password) {
+      setAuthError("Email aur password dono zaroori hain.");
       return;
     }
-    setAuthBusy(true);
-    try {
-      const res = authTab === "register"
-        ? await mobileApi.register(fullName || email.split("@")[0], email.trim(), password)
-        : await mobileApi.login(email.trim(), password);
-      if (res.success && res.data) {
-        setUserName(res.data.full_name || res.data.email.split("@")[0]);
-        setScreen(authTab === "register" ? "setup" : "home");
-      } else {
-        setAuthMsg(res.error?.message || "Invalid credentials.");
-      }
-    } catch {
-      setAuthMsg("Backend se connection nahi ho paaya. Django server, API URL aur network connection check karein.");
-    } finally {
-      setAuthBusy(false);
+    if (authMode === "register" && password.length < 8) {
+      setAuthError("Password kam se kam 8 characters ka hona chahiye.");
+      return;
     }
-  };
-
-  const generatePerformanceReport = async (period: "weekly" | "monthly") => {
-    setPerformanceMsg(`Generating ${period} report…`);
-    try {
-      const r = period === "weekly" ? await mobileApi.weeklyReport() : await mobileApi.monthlyReport();
-      if (r.success) { const d:any = r.data; setPerformanceReports((prev) => [d, ...prev.filter((x:any) => x.id !== d.id)]); setPerformanceMsg(`${period} report saved successfully.`); }
-      else setPerformanceMsg(r.error?.message || "Report generation failed.");
-    } catch { setPerformanceMsg("Report service unavailable."); }
-  };
-
-  const startDiagnostic = async () => {
-    setDiagnosticBusy(true); setDiagnosticMsg(""); setDiagnosticResult(null); setDiagnosticQuestion(null); setDiagnosticSelected("");
-    try {
-      const r = await mobileApi.startDiagnostic(exam.toLowerCase());
-      if (r.success) { const d:any = r.data; setDiagnosticId(String(d.assessment_id)); setDiagnosticQuestion(d.current_question || null); setDiagnosticMsg("Published diagnostic started. Answers are checked by the server."); }
-      else setDiagnosticMsg(r.error?.message || "No published diagnostic questions for this exam.");
-    } catch { setDiagnosticMsg("Diagnostic backend unavailable. Check server URL and login."); }
-    finally { setDiagnosticBusy(false); }
-  };
-  const submitDiagnostic = async () => {
-    if (!diagnosticId || !diagnosticQuestion || !diagnosticSelected) return;
-    setDiagnosticBusy(true); setDiagnosticMsg("");
-    try {
-      const r = await mobileApi.answerDiagnostic(diagnosticId, { question_key: diagnosticQuestion.question_key, answer: diagnosticSelected, time_taken_seconds: Math.max(0, Math.round((Date.now() - diagnosticQuestionStartedAt) / 1000)) });
-      if (!r.success) { setDiagnosticMsg(r.error?.message || "Answer submission failed."); return; }
-      const d:any = r.data; setDiagnosticSelected(""); setDiagnosticMsg(d.is_correct ? "Correct answer!" : "Answer recorded. Review the explanation after the assessment.");
-      if (d.is_complete || !d.next_question) {
-        const done = await mobileApi.completeDiagnostic(diagnosticId);
-        if (done.success) { setDiagnosticResult(done.data); setDiagnosticQuestion(null); setDiagnosticMsg("Diagnostic completed. Your real mastery baseline is saved."); }
-        else setDiagnosticMsg(done.error?.message || "Answers saved, but report generation failed.");
-      } else setDiagnosticQuestion(d.next_question);
-    } catch { setDiagnosticMsg("Diagnostic answer API unavailable."); }
-    finally { setDiagnosticBusy(false); }
-  };
-  const loadPerformance = async () => {
-    setPerformanceMsg("Loading live analytics…");
-    try {
-      const [d,r,reports] = await Promise.all([mobileApi.studentDashboard(), mobileApi.studentRecommendations(), mobileApi.myReports()]);
-      if (d.success) setLiveDashboard((d.data as any).dashboard || d.data);
-      else setPerformanceMsg(d.error?.message || "Dashboard unavailable.");
-      if (r.success) setLiveRecommendations((r.data as any).recommendations || []);
-      if (reports.success) setPerformanceReports((reports.data as any).reports || []);
-      if (d.success && r.success && reports.success) setPerformanceMsg("Live student analytics and saved reports loaded from the backend.");
-    } catch { setPerformanceMsg("Analytics backend unavailable."); }
-  };
-
-  const sendAI = async (customText?: string) => {
-    const q = (customText ?? aiInput).trim();
-    if (!q || aiBusy) return;
-    setAiInput("");
-    setMessages((m) => [...m, { role: "user", text: q }]);
-    setAiBusy(true);
-    try {
-      const res = await mobileApi.askAI(q, "hi", aiConvId);
-      if (res.success && res.data) {
-        setAiConvId(res.data.conversation_id);
-        setMessages((m) => [...m, { role: "ai", text: res.data.reply }]);
-      } else {
-        setMessages((m) => [...m, { role: "ai", text: res.error?.message || "API key Admin Center mein configure karein." }]);
-      }
-    } catch {
-      setMessages((m) => [...m, { role: "ai", text: "Backend connect nahi hua. Django server 10.0.2.2:8000 par run karein." }]);
-    } finally {
-      setAiBusy(false);
+    setAuthLoading(true);
+    const res =
+      authMode === "login"
+        ? await mobileApi.login(cleanEmail, password)
+        : await mobileApi.register(fullName.trim() || cleanEmail.split("@")[0], cleanEmail, password);
+    setAuthLoading(false);
+    if (res.success && res.data?.id) {
+      setUser(res.data);
+      const profRes = await mobileApi.profile();
+      const p = profRes.success ? profRes.data : null;
+      setProfile(p);
+      if (p?.selected_state) setSelectedStateCode(p.selected_state);
+      setScreen(p?.selected_exam ? "home" : "exam_hub");
+    } else {
+      setAuthError(res.error?.message || "Login/Register failed. Apni details check karein.");
     }
-  };
+  }
 
-  const startGuidedSession = async () => {
-    setGuidedFeedback("");
-    try {
-      const r = await mobileApi.teachingSessionStart({ exam_slug: exam.toLowerCase(), language: "hi", level: "beginner", total_questions: 5 });
-      if (r.success) { const d:any = r.data; setGuidedSessionId(d.session_id); setGuidedQuestion(d.current_question); setGuidedSelected(""); }
-      else setGuidedFeedback(r.error?.message || "Is exam ke liye published questions available nahi hain.");
-    } catch { setGuidedFeedback("Guided teaching backend unavailable."); }
-  };
-  const answerGuidedQuestion = async () => {
-    if (!guidedSessionId || !guidedSelected) return;
-    try {
-      const r = await mobileApi.teachingSessionAnswer(guidedSessionId, guidedSelected);
-      if (r.success) {
-        const d:any = r.data; setGuidedFeedback(d.explanation?.text || "Answer recorded."); setGuidedQuestion(d.next_question || null); setGuidedSelected("");
-      } else setGuidedFeedback(r.error?.message || "Answer submit nahi hua.");
-    } catch { setGuidedFeedback("Answer API unavailable."); }
-  };
-
-  const addNote = async () => {
-    if (!noteTitle.trim()) return;
-    const cat = "General";
-    try {
-      const r = await mobileApi.createNote(noteTitle, noteBody);
-      if (r.success) {
-        const saved:any = r.data;
-        setNotes((prev) => [{ id: String(saved.id), title: saved.title || noteTitle, body: saved.body || noteBody, cat }, ...prev]);
-        setNoteTitle(""); setNoteBody("");
-      }
-    } catch {
-      // Do not report a local-only note as saved.
-    }
-  };
-
-  const handleLogout = async () => {
-    try { await mobileApi.logout(); } catch {}
-    setEmail("");
-    setPassword("");
+  async function handleLogout() {
+    await mobileApi.logout();
+    setUser(null);
+    setProfile(null);
     setScreen("auth");
-  };
+  }
 
-  const formatTimer = (sec: number) => {
-    const h = String(Math.floor(sec / 3600)).padStart(2, "0");
-    const m = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
-    const s = String(sec % 60).padStart(2, "0");
-    return `${h}:${m}:${s}`;
-  };
+  async function handleSendAI(customPrompt?: string) {
+    const text = (customPrompt ?? aiInput).trim();
+    if (!text || aiLoading) return;
+    setAiInput("");
+    setAiMessages((prev) => [...prev, { id: `u_${Date.now()}`, role: "user", text }]);
+    setAiLoading(true);
+    const res = await mobileApi.askAI(text, aiLang, aiConversationId);
+    setAiLoading(false);
+    if (res.success && res.data) {
+      setAiConversationId(res.data.conversation_id);
+      setAiMessages((prev) => [
+        ...prev,
+        {
+          id: `a_${Date.now()}`,
+          role: "assistant",
+          text: res.data.reply || "No response.",
+          meta: res.data.is_simulated ? "AI Teacher • Setup Gemini Key in Admin for Live AI" : "AI Teacher • Syllabus Scoped",
+        },
+      ]);
+    } else {
+      if (res.error?.code === "UPGRADE_REQUIRED") {
+        setUpgradeBanner(res.error.message || "Aaj ka Free AI quota poora ho gaya hai. ₹99/month plan se upgrade karein!");
+      }
+      setAiMessages((prev) => [
+        ...prev,
+        { id: `e_${Date.now()}`, role: "assistant", text: res.error?.message || "AI Teacher abhi connect nahi ho paya." },
+      ]);
+    }
+  }
 
-  const correctCount = Number(mockResult?.correct_count || 0);
-  const wrongCount = Number(mockResult?.wrong_count || 0);
-  const pct = Number(mockResult?.percentage || 0);
+  async function handleStartMock(templateId: string, title: string) {
+    setMockLoading(true);
+    const res = await mobileApi.startMockTest(templateId);
+    setMockLoading(false);
+    if (res.success && res.data?.attempt_id) {
+      setActiveMock({ ...res.data, title });
+      setMockAnswers({});
+      setMockStartMs(Date.now());
+    } else {
+      setBusyMsg(res.error?.message || "Mock test start nahi ho paya.");
+    }
+  }
 
-  const startRealMock = async () => {
-    if (!selectedTemplate) return;
-    setMockMessage("");
-    try {
-      const r = await mobileApi.startMockTest(selectedTemplate);
-      if (r.success) {
-        const d:any = r.data; setMockAttemptId(d.attempt_id); setMockQuestions(d.questions || []); setAnswers({}); setMockResult(null); setQIdx(0); setPaused(false);
-        const tpl = mockTemplates.find(x => x.id === selectedTemplate); setTimerSec((tpl?.duration_minutes || 60) * 60);
-      } else setMockMessage(r.error?.message || "Published mock test could not start.");
-    } catch { setMockMessage("Mock test start failed. Backend check karein."); }
-  };
-  const submitRealMock = async () => {
-    if (!mockAttemptId) return;
-    try { const r = await mobileApi.submitMockTest(mockAttemptId, answers); if (r.success) { setMockResult(r.data); setScreen("result"); } else setMockMessage(r.error?.message || "Submit failed."); }
-    catch { setMockMessage("Mock test submit failed."); }
-  };
-  useEffect(() => {
-    if (screen === "mock_test" && mockAttemptId && timerSec === 0 && !mockResult) void submitRealMock();
-  }, [screen, mockAttemptId, timerSec, mockResult]);
+  async function handleSubmitMock() {
+    if (!activeMock?.attempt_id) return;
+    setMockLoading(true);
+    const res = await mobileApi.submitMockTest(activeMock.attempt_id, mockAnswers);
+    setMockLoading(false);
+    if (res.success && res.data) {
+      const elapsedSec = Math.max(1, Math.round((Date.now() - mockStartMs) / 1000));
+      const mm = String(Math.floor(elapsedSec / 60)).padStart(2, "0");
+      const ss = String(elapsedSec % 60).padStart(2, "0");
+      setMockResult({ ...res.data, elapsedLabel: `${mm}:${ss}`, title: activeMock.title });
+      setActiveMock(null);
+      setScreen("result");
+    } else {
+      setBusyMsg(res.error?.message || "Submit error.");
+    }
+  }
 
-  // 1. SPLASH SCREEN
+  async function handleStartDiagnostic() {
+    setDiagLoading(true);
+    setDiagError("");
+    setDiagReport(null);
+    const res = await mobileApi.startDiagnostic(profile?.selected_exam || "bpsc", profile?.selected_subjects || undefined);
+    setDiagLoading(false);
+    if (res.success && res.data?.assessment_id) {
+      setDiagSession(res.data);
+    } else {
+      setDiagError(res.error?.message || "Is exam ke published diagnostic questions abhi Admin me add nahi hue hain.");
+    }
+  }
+
+  async function handleAnswerDiagnostic(optKey: string) {
+    if (!diagSession?.assessment_id || !diagSession?.current_question) return;
+    setDiagLoading(true);
+    const res = await mobileApi.answerDiagnostic(diagSession.assessment_id, {
+      question_id: diagSession.current_question.question_id,
+      selected_option: optKey,
+      time_taken_seconds: 12,
+    });
+    setDiagLoading(false);
+    if (res.success && res.data) {
+      if (res.data.next_question) {
+        setDiagSession({ ...diagSession, current_question: res.data.next_question });
+      } else {
+        const comp = await mobileApi.completeDiagnostic(diagSession.assessment_id);
+        setDiagSession(null);
+        if (comp.success) setDiagReport(comp.data);
+      }
+    }
+  }
+
+  async function handleCreateNote() {
+    if (!noteTitle.trim() || !noteBody.trim()) return;
+    const res = await mobileApi.createNote(noteTitle.trim(), noteBody.trim());
+    if (res.success) {
+      setNoteTitle("");
+      setNoteBody("");
+      const list = await mobileApi.notes();
+      if (list.success && list.data?.notes) setNotesList(list.data.notes);
+    }
+  }
+
+  // ── SHARED BOTTOM NAVIGATION BAR ───────────────────────────────────────────
+  const renderBottomNav = () => (
+    <View style={styles.bottomNav}>
+      {[
+        { key: "home" as Screen, label: "Home", icon: "🏠" },
+        { key: "pdfs" as Screen, label: "Learn", icon: "📖" },
+        { key: "ai" as Screen, label: "AI", icon: "🎓", fab: true },
+        { key: "practice" as Screen, label: "Practice", icon: "📊" },
+        { key: "profile" as Screen, label: "Profile", icon: "👤" },
+      ].map((item) => {
+        const active = screen === item.key || (item.key === "home" && screen === "exam_hub");
+        if (item.fab) {
+          return (
+            <TouchableOpacity key={item.key} style={styles.aiFabWrap} onPress={() => setScreen("ai")}>
+              <View style={styles.aiFab}>
+                <Text style={styles.aiFabText}>AI</Text>
+              </View>
+            </TouchableOpacity>
+          );
+        }
+        return (
+          <TouchableOpacity key={item.key} style={styles.navItem} onPress={() => setScreen(item.key)}>
+            <Text style={styles.navIcon}>{item.icon}</Text>
+            <Text style={[styles.navLabel, active && styles.navLabelActive]}>{item.label}</Text>
+          </TouchableOpacity>
+        );
+      })}
+    </View>
+  );
+
+  // ── SCREEN 1: SPLASH ───────────────────────────────────────────────────────
   if (screen === "splash") {
     return (
-      <SafeAreaView style={[styles.fillCenter, { backgroundColor: C.navy }]}>
-        <StatusBar barStyle="light-content" backgroundColor={C.navy} />
-        <View style={styles.logoMark}><Text style={styles.logoMarkText}>SV</Text></View>
-        <Text style={styles.splashTitle}>STUDYVERSE AI</Text>
-        <Text style={styles.splashSub}>Learn Smarter. Achieve More.</Text>
-        <Text style={[styles.splashSub, { color: "#5EEAD4", marginTop: 6, fontSize: 12.5 }]}>Your Personal AI Teacher for Every Exam</Text>
-        <ActivityIndicator color="#5EEAD4" size="large" style={{ marginTop: 32 }} />
-      </SafeAreaView>
-    );
-  }
-
-  // 2–4. ONBOARDING CAROUSEL (3 SCREENS)
-  if (screen === "onboarding") {
-    const slide = ONBOARD_SLIDES[slideIdx];
-    return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }}>
-        <StatusBar barStyle="light-content" backgroundColor={C.navy2} />
-        <View style={styles.onboardHero}>
-          <View style={styles.pillBadge}><Text style={styles.pillBadgeText}>{slide.tag}</Text></View>
-          <View style={[styles.logoMark, { width: 92, height: 92, borderRadius: 28 }]}>
-            <Text style={[styles.logoMarkText, { fontSize: 34 }]}>SV</Text>
+      <SafeAreaView style={styles.splashRoot}>
+        <StatusBar barStyle="light-content" backgroundColor={PALETTE.royalDeep} />
+        <View style={styles.splashCenter}>
+          <View style={styles.splashLogoBox}>
+            <Text style={styles.splashCap}>🎓</Text>
+            <Text style={styles.splashSV}>SV</Text>
           </View>
+          <Text style={styles.splashTitle}>
+            StudyVerse <Text style={{ color: PALETTE.gold }}>AI</Text>
+          </Text>
+          <Text style={styles.splashTag}>Learn  •  Practice  •  Grow</Text>
         </View>
-        <View style={styles.onboardBody}>
-          <Text style={styles.onboardTitle}>{slide.title}</Text>
-          <Text style={styles.onboardSub}>{slide.sub}</Text>
-          <View style={styles.dotsRow}>
-            {ONBOARD_SLIDES.map((_, i) => (
-              <View key={i} style={[styles.dot, i === slideIdx ? styles.dotActive : null]} />
-            ))}
-          </View>
-          <TouchableOpacity
-            style={styles.primaryBtn}
-            onPress={() => (slideIdx < 2 ? setSlideIdx(slideIdx + 1) : setScreen("auth"))}
-          >
-            <Text style={styles.primaryBtnText}>{slide.btn}</Text>
-          </TouchableOpacity>
-          <TouchableOpacity onPress={() => setScreen("auth")} style={{ marginTop: 14, alignItems: "center" }}>
-            <Text style={{ color: C.muted, fontWeight: "600" }}>Skip</Text>
-          </TouchableOpacity>
+        <View style={styles.splashBottomWave}>
+          <ActivityIndicator color={PALETTE.royalBright} size="large" />
+          <Text style={styles.splashBottomTitle}>Welcome Back!</Text>
+          <Text style={styles.splashBottomSub}>Connecting to live StudyVerse Cloud...</Text>
         </View>
       </SafeAreaView>
     );
   }
 
-  // 5. LOGIN / REGISTER
+  // ── SCREEN 2: AUTH ─────────────────────────────────────────────────────────
   if (screen === "auth") {
     return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }}>
-        <StatusBar barStyle="light-content" backgroundColor={C.navy} />
-        <ScrollView contentContainerStyle={{ flexGrow: 1 }}>
-          <View style={styles.authHeader}>
-            <View style={[styles.logoMark, { width: 58, height: 58, borderRadius: 18 }]}>
-              <Text style={[styles.logoMarkText, { fontSize: 22 }]}>SV</Text>
-            </View>
-            <Text style={{ color: "#FFF", fontSize: 22, fontWeight: "800" }}>STUDYVERSE AI</Text>
-            <Text style={{ color: "#CBD5E1", fontSize: 13, marginTop: 4 }}>Welcome Back! Sign in to continue</Text>
+      <SafeAreaView style={styles.authRoot}>
+        <StatusBar barStyle="dark-content" backgroundColor={PALETTE.white} />
+        <ScrollView contentContainerStyle={styles.authScroll} keyboardShouldPersistTaps="handled">
+          <View style={styles.authLogoTile}>
+            <Text style={{ fontSize: 22 }}>🎓</Text>
+            <Text style={styles.authLogoSV}>SV</Text>
           </View>
-          <View style={styles.authCard}>
-            <View style={styles.segmentRow}>
-              <TouchableOpacity style={[styles.segBtn, authTab === "login" && styles.segActive]} onPress={() => setAuthTab("login")}>
-                <Text style={[styles.segText, authTab === "login" && styles.segTextActive]}>Login</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.segBtn, authTab === "register" && styles.segActive]} onPress={() => setAuthTab("register")}>
-                <Text style={[styles.segText, authTab === "register" && styles.segTextActive]}>Register</Text>
-              </TouchableOpacity>
-            </View>
-            {authTab === "register" && (
-              <TextInput style={styles.input} placeholder="Full Name" placeholderTextColor={C.muted} value={fullName} onChangeText={setFullName} />
+          <Text style={styles.authHeading}>StudyVerse AI</Text>
+          <Text style={styles.authSub}>Your All India Exam Partner</Text>
+
+          <View style={styles.authToggle}>
+            <TouchableOpacity
+              style={[styles.authToggleBtn, authMode === "login" && styles.authToggleActive]}
+              onPress={() => { setAuthMode("login"); setAuthError(""); }}
+            >
+              <Text style={[styles.authToggleText, authMode === "login" && styles.authToggleTextActive]}>Login</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.authToggleBtn, authMode === "register" && styles.authToggleActive]}
+              onPress={() => { setAuthMode("register"); setAuthError(""); }}
+            >
+              <Text style={[styles.authToggleText, authMode === "register" && styles.authToggleTextActive]}>Register</Text>
+            </TouchableOpacity>
+          </View>
+
+          {authMode === "register" && (
+            <TextInput
+              style={styles.input}
+              placeholder="Full Name"
+              placeholderTextColor={PALETTE.muted}
+              value={fullName}
+              onChangeText={setFullName}
+            />
+          )}
+          <TextInput
+            style={styles.input}
+            placeholder="Enter Email"
+            placeholderTextColor={PALETTE.muted}
+            autoCapitalize="none"
+            keyboardType="email-address"
+            value={email}
+            onChangeText={setEmail}
+          />
+          <View style={styles.passRow}>
+            <TextInput
+              style={[styles.input, { flex: 1, marginBottom: 0 }]}
+              placeholder="Enter Password (min 8 chars)"
+              placeholderTextColor={PALETTE.muted}
+              secureTextEntry={!showPassword}
+              value={password}
+              onChangeText={setPassword}
+            />
+            <TouchableOpacity style={styles.eyeBtn} onPress={() => setShowPassword(!showPassword)}>
+              <Text style={{ color: PALETTE.royalBright, fontWeight: "700" }}>{showPassword ? "Hide" : "Show"}</Text>
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.authRowBetween}>
+            <TouchableOpacity style={styles.rememberRow} onPress={() => setRememberMe(!rememberMe)}>
+              <View style={[styles.checkbox, rememberMe && styles.checkboxOn]}>
+                {rememberMe && <Text style={{ color: "#FFF", fontSize: 11, fontWeight: "800" }}>✓</Text>}
+              </View>
+              <Text style={styles.rememberText}>Remember Me</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={() => setAuthNotice("Password reset ke liye Admin Support ya registered email se contact karein.")}>
+              <Text style={styles.forgotText}>Forgot Password?</Text>
+            </TouchableOpacity>
+          </View>
+
+          {!!authError && <Text style={styles.errorText}>{authError}</Text>}
+          {!!authNotice && <Text style={styles.noticeText}>{authNotice}</Text>}
+
+          <TouchableOpacity style={styles.primaryBtn} onPress={handleAuthSubmit} disabled={authLoading}>
+            {authLoading ? (
+              <ActivityIndicator color="#FFF" />
+            ) : (
+              <Text style={styles.primaryBtnText}>{authMode === "login" ? "Login →" : "Create Account →"}</Text>
             )}
-            <TextInput style={styles.input} placeholder="Email Address" placeholderTextColor={C.muted} keyboardType="email-address" autoCapitalize="none" value={email} onChangeText={setEmail} />
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-              <TextInput style={[styles.input, { flex: 1, marginBottom: 0 }]} placeholder="Password" placeholderTextColor={C.muted} secureTextEntry={!showPass} value={password} onChangeText={setPassword} />
-              <TouchableOpacity style={styles.eyeBtn} onPress={() => setShowPass(!showPass)}>
-                <Text style={{ color: C.purple, fontWeight: "700", fontSize: 12 }}>{showPass ? "Hide" : "Show"}</Text>
-              </TouchableOpacity>
-            </View>
-            {authMsg && <Text style={{ color: C.danger, fontSize: 12.5, marginTop: 10 }}>{authMsg}</Text>}
-            <TouchableOpacity style={[styles.primaryBtn, { marginTop: 16 }]} onPress={submitAuth} disabled={authBusy}>
-              <Text style={styles.primaryBtnText}>{authBusy ? "Connecting..." : authTab === "register" ? "Create Account" : "Login"}</Text>
+          </TouchableOpacity>
+
+          <Text style={styles.orText}>or continue with</Text>
+          <View style={styles.socialRow}>
+            <TouchableOpacity
+              style={styles.socialBtn}
+              onPress={async () => {
+                const g = await mobileApi.googleLogin("");
+                setAuthNotice(g.error?.message || "Google Login ready.");
+              }}
+            >
+              <Text style={styles.socialBtnText}>G  Google</Text>
             </TouchableOpacity>
-            <TouchableOpacity onPress={() => setScreen("setup")} style={{ marginTop: 14, alignItems: "center" }}>
-              <Text style={{ color: C.purple, fontWeight: "700", fontSize: 13 }}>Preview Student Setup (Offline)</Text>
+            <TouchableOpacity
+              style={styles.socialBtn}
+              onPress={() => setShowPhoneBox(!showPhoneBox)}
+            >
+              <Text style={styles.socialBtnText}>📞 Phone OTP</Text>
             </TouchableOpacity>
           </View>
-        </ScrollView>
-      </SafeAreaView>
-    );
-  }
-
-  // 6. STUDENT SETUP (4-STEP STEPPER)
-  if (screen === "setup") {
-    return (
-      <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }}>
-        <ScrollView contentContainerStyle={{ padding: 20 }}>
-          <Text style={styles.pageTitle}>Student Setup</Text>
-          <Text style={{ color: C.muted, marginBottom: 20 }}>Help us personalize your experience</Text>
-          {[
-            { num: "1", label: "Student Type", options: ["School Student", "Competitive Aspirant"], value: studentType, set: setStudentType },
-            { num: "2", label: "Class / Education", options: ["Class 10", "Class 12", "Graduate"], value: studentClass, set: setStudentClass },
-            { num: "3", label: "Board", options: ["Bihar Board", "CBSE", "UP Board", "ICSE"], value: board, set: setBoard },
-            { num: "4", label: "Exam Selection", options: ["BPSC", "UPSC", "SSC", "Railway", "Banking"], value: exam, set: setExam },
-          ].map((step) => (
-            <View key={step.num} style={[styles.card, { marginBottom: 14 }]}>
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, marginBottom: 10 }}>
-                <View style={styles.stepCircle}><Text style={{ color: "#FFF", fontWeight: "800" }}>{step.num}</Text></View>
-                <Text style={{ fontWeight: "700", color: C.text, fontSize: 15 }}>{step.label}</Text>
-              </View>
-              <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
-                {step.options.map((opt) => (
-                  <TouchableOpacity
-                    key={opt}
-                    onPress={() => step.set(opt)}
-                    style={[styles.chip, step.value === opt && styles.chipActive]}
-                  >
-                    <Text style={{ color: step.value === opt ? "#FFF" : C.text, fontSize: 12.5, fontWeight: "600" }}>{opt}</Text>
-                  </TouchableOpacity>
-                ))}
-              </View>
+          {showPhoneBox && (
+            <View style={{ width: "100%", marginTop: 12 }}>
+              <TextInput
+                style={styles.input}
+                placeholder="10-digit Indian Mobile Number"
+                placeholderTextColor={PALETTE.muted}
+                keyboardType="phone-pad"
+                maxLength={10}
+                value={phoneInput}
+                onChangeText={setPhoneInput}
+              />
+              <TouchableOpacity
+                style={styles.primaryBtn}
+                onPress={async () => {
+                  const r = await mobileApi.requestPhoneOtp(phoneInput);
+                  setAuthNotice(r.success ? "OTP sent!" : (r.error?.message || "Phone OTP check failed."));
+                }}
+              >
+                <Text style={styles.primaryBtnText}>Send OTP (10-Digit Verified)</Text>
+              </TouchableOpacity>
             </View>
-          ))}
-          {setupMessage ? <Text style={{color:C.muted,marginBottom:10}}>{setupMessage}</Text> : null}
-          <TouchableOpacity style={[styles.primaryBtn, { marginTop: 8 }]} onPress={async () => {
-            try {
-              const r = await mobileApi.updateProfile({ selected_exam: exam.toLowerCase(), class_or_board: `${studentClass} · ${board}`, daily_study_minutes: 180 });
-              if (r.success) { setSetupMessage("Profile saved to your account."); setScreen("home"); }
-              else setSetupMessage(r.error?.message || "Profile save failed. Please login again.");
-            } catch { setSetupMessage("Profile API unavailable. Check backend connection."); }
-          }}>
-            <Text style={styles.primaryBtnText}>Save Profile & Continue →</Text>
-          </TouchableOpacity>
+          )}
         </ScrollView>
       </SafeAreaView>
     );
   }
 
-  // 7–14. AUTHENTICATED APP WITH FLOATING BOTTOM NAV
-  const showBottomNav = ["home", "learn", "ai_teacher", "mock_test", "performance", "planner", "notes", "refer", "profile"].includes(screen);
+  // ── SCREEN 3A: ALL-INDIA EXAM HUB (1000025127.png) ─────────────────────────
+  const renderExamHub = () => (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
+      <View style={styles.hubHeader}>
+        <View style={styles.hubTopRow}>
+          <View style={styles.hubLogoRow}>
+            <View style={styles.miniSvBox}>
+              <Text style={styles.miniSvText}>SV</Text>
+            </View>
+            <View>
+              <Text style={styles.hubBrand}>
+                StudyVerse <Text style={{ color: PALETTE.gold }}>AI</Text>
+              </Text>
+              <Text style={styles.hubBrandSub}>Your All India Exam Partner</Text>
+            </View>
+          </View>
+          {profile?.selected_exam ? (
+            <TouchableOpacity style={styles.backDashPill} onPress={() => setScreen("home")}>
+              <Text style={styles.backDashText}>My Home →</Text>
+            </TouchableOpacity>
+          ) : (
+            <View style={styles.bellBadge}>
+              <Text style={{ fontSize: 16 }}>🔔</Text>
+            </View>
+          )}
+        </View>
 
-  return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: C.bg }}>
-      <StatusBar barStyle="light-content" backgroundColor={C.navy} />
-      {/* TOP BAR */}
-      <View style={styles.topBar}>
-        <Text style={styles.topBarTitle}>
-          {screen === "ai_teacher" ? "AI Teacher" : screen === "learn" ? "Diagnostic Test" : screen === "mock_test" ? "Mock Test" : screen === "notes" ? "My Notes" : screen === "planner" ? "Study Planner" : screen === "performance" ? "My Performance" : screen === "refer" ? "Refer & Earn Wallet" : "STUDYVERSE AI"}
-        </Text>
-        {screen === "mock_test" ? (
-          <TouchableOpacity style={styles.timerPill} onPress={() => setPaused(!paused)}>
-            <Text style={{ color: "#5EEAD4", fontWeight: "800", fontSize: 13 }}>{formatTimer(timerSec)} {paused ? "▶" : "❚❚"}</Text>
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity onPress={() => setScreen("profile")} style={styles.avatarCircle}>
-            <Text style={{ color: "#FFF", fontWeight: "800" }}>{userName.charAt(0).toUpperCase()}</Text>
-          </TouchableOpacity>
-        )}
+        <View style={styles.hubBanner}>
+          <Text style={{ fontSize: 34 }}>🏆</Text>
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={styles.hubBannerTitle}>
+              Choose Your <Text style={{ color: PALETTE.gold }}>Exam</Text>
+            </Text>
+            <Text style={styles.hubBannerSub}>Let's Start Your Preparation Journey</Text>
+          </View>
+        </View>
       </View>
 
-      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 110 }}>
-        {/* HOME DASHBOARD */}
-        {screen === "home" && (
-          <>
-            <Text style={{ fontSize: 22, fontWeight: "800", color: C.text, marginBottom: 12 }}>Good Morning, {userName}</Text>
-            <View style={styles.heroCard}>
-              <Text style={styles.pillBadgeText}>WELCOME BACK</Text>
-              <Text style={{ color: "#FFF", fontSize: 20, fontWeight: "800", marginTop: 4 }}>Your AI Learning Journey Starts Here.</Text>
-              <Text style={{ color: "#CBD5E1", fontSize: 13, marginTop: 4 }}>Active Track: {exam} • {board}</Text>
-            </View>
-            <View style={[styles.card, { marginTop: 14, flexDirection: "row", justifyContent: "space-between", alignItems: "center" }]}>
-              <View style={{ flex: 1 }}>
-                <Text style={{ fontSize: 16, fontWeight: "800", color: C.text }}>Meet Your AI Teacher</Text>
-                <Text style={{ color: C.muted, fontSize: 12.5, marginTop: 2 }}>Ask anything. Learn everything.</Text>
-              </View>
-              <TouchableOpacity style={[styles.primaryBtn, { paddingVertical: 10, paddingHorizontal: 14 }]} onPress={() => setScreen("ai_teacher")}>
-                <Text style={styles.primaryBtnText}>Start Chat →</Text>
-              </TouchableOpacity>
-            </View>
-            <Text style={[styles.sectionLabel, { marginTop: 18 }]}>Quick Tools</Text>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 10 }}>
-              {[
-                { label: "Mock Test", go: "mock_test" as Screen },
-                { label: "My Notes", go: "notes" as Screen },
-                { label: "Study Planner", go: "planner" as Screen },
-                { label: "Performance", go: "performance" as Screen },
-                { label: "Diagnostic Test", go: "learn" as Screen },
-                { label: "Refer & Earn", go: "refer" as Screen },
-              ].map((t) => (
-                <TouchableOpacity key={t.label} style={[styles.card, { width: "48%" }]} onPress={() => setScreen(t.go)}>
-                  <Text style={{ fontWeight: "700", color: C.text }}>{t.label}</Text>
-                  <Text style={{ fontSize: 11.5, color: C.purple, marginTop: 4 }}>Open →</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-          </>
-        )}
-
-        {/* PART B DIAGNOSTIC — SERVER-SCORED */}
-        {screen === "learn" && (
-          <View style={styles.card}>
-            <Text style={{fontSize:18,fontWeight:"800",color:C.text,marginBottom:8}}>Diagnostic Baseline</Text>
-            <Text style={{color:C.muted,marginBottom:12}}>Exam: {exam} · Questions are taken only from published current-syllabus records.</Text>
-            {!diagnosticId && !diagnosticResult ? <TouchableOpacity style={styles.primaryBtn} disabled={diagnosticBusy} onPress={startDiagnostic}><Text style={styles.primaryBtnText}>{diagnosticBusy ? "Starting…" : "Start Diagnostic"}</Text></TouchableOpacity> : null}
-            {diagnosticMsg ? <Text style={{color:C.teal,marginVertical:10}}>{diagnosticMsg}</Text> : null}
-            {diagnosticQuestion ? <View style={{background:"#F1F5F9",padding:12,borderRadius:12}}><Text style={{fontWeight:"800",color:C.text,marginBottom:12}}>{diagnosticQuestion.prompt_text_hi || diagnosticQuestion.prompt_text}</Text>{optionEntries(diagnosticQuestion.options).map(o=><TouchableOpacity key={o.key} style={[styles.optRow,diagnosticSelected===o.key&&styles.optSel]} onPress={()=>setDiagnosticSelected(o.key)}><Text style={{color:C.text}}>{o.key}. {o.text}</Text></TouchableOpacity>)}<TouchableOpacity style={[styles.primaryBtn,{marginTop:12}]} disabled={diagnosticBusy || !diagnosticSelected} onPress={submitDiagnostic}><Text style={styles.primaryBtnText}>{diagnosticBusy ? "Checking…" : "Submit Answer"}</Text></TouchableOpacity></View> : null}
-            {diagnosticResult ? <View style={{marginTop:12}}><Text style={{fontWeight:"800",color:C.text}}>Your Diagnostic Result</Text><Text style={{color:C.text,marginTop:6}}>Accuracy: {String(diagnosticResult.actual_accuracy_pct)}% · Correct: {String(diagnosticResult.correct)}/{String(diagnosticResult.total_questions)}</Text><Text style={{color:C.text,marginTop:6}}>Weak areas: {(diagnosticResult.weak_topics || []).join(", ") || "No confirmed weak area yet"}</Text><Text style={{color:C.text,marginTop:6}}>Strong areas: {(diagnosticResult.strong_topics || []).join(", ") || "Not enough evidence yet"}</Text></View> : null}
-          </View>
-        )}
-
-        {/* AI TEACHER CHAT */}
-        {screen === "ai_teacher" && (
-          <View style={styles.card}>
-            <TouchableOpacity style={[styles.primaryBtn,{marginBottom:12}]} onPress={startGuidedSession}><Text style={styles.primaryBtnText}>Start One-Question Guided Lesson</Text></TouchableOpacity>
-            {guidedFeedback ? <Text style={{color:C.teal,marginBottom:10}}>{guidedFeedback}</Text> : null}
-            {guidedQuestion ? <View style={{background:"#F1F5F9",padding:12,borderRadius:12,marginBottom:12}}>
-              <Text style={{fontWeight:"800",color:C.text,marginBottom:10}}>{guidedQuestion.prompt_text_hi || guidedQuestion.prompt_text}</Text>
-              {optionEntries(guidedQuestion.options).map(o=><TouchableOpacity key={o.key} style={[styles.optRow,guidedSelected===o.key&&styles.optSel]} onPress={()=>setGuidedSelected(o.key)}><Text style={{color:C.text}}>{o.key}. {o.text}</Text></TouchableOpacity>)}
-              <TouchableOpacity style={[styles.primaryBtn,{marginTop:10}]} onPress={answerGuidedQuestion}><Text style={styles.primaryBtnText}>Submit Guided Answer</Text></TouchableOpacity>
-            </View> : null}
-            {messages.map((m, i) => (
-              <View key={i} style={[styles.bubble, m.role === "user" ? styles.bubbleUser : styles.bubbleAi]}>
-                <Text style={{ color: m.role === "user" ? "#FFF" : C.text, fontSize: 14 }}>{m.text}</Text>
-              </View>
-            ))}
-            {aiBusy && <ActivityIndicator color={C.purple} style={{ marginVertical: 8 }} />}
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6, marginVertical: 10 }}>
-              {["Explain this topic", "Give practice questions", "Solve this doubt", "Prepare for exam"].map((p) => (
-                <TouchableOpacity key={p} style={styles.chip} onPress={() => sendAI(p)}>
-                  <Text style={{ fontSize: 12, color: C.purple, fontWeight: "600" }}>{p}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <TextInput style={[styles.input, { flex: 1, marginBottom: 0 }]} placeholder="Type your message..." placeholderTextColor={C.muted} value={aiInput} onChangeText={setAiInput} />
-              <TouchableOpacity style={[styles.primaryBtn, { paddingHorizontal: 16 }]} onPress={() => sendAI()}>
-                <Text style={styles.primaryBtnText}>Send</Text>
-              </TouchableOpacity>
-            </View>
-          </View>
-        )}
-
-        {/* BACKEND CBT MOCK TEST */}
-        {screen === "mock_test" && (
-          <View style={styles.card}>
-            {!mockAttemptId ? <>
-              <Text style={{fontSize:18,fontWeight:"800",color:C.text,marginBottom:10}}>Published Mock Tests</Text>
-              {mockMessage ? <Text style={{color:C.danger,marginBottom:10}}>{mockMessage}</Text> : null}
-              {mockTemplates.length ? <>
-                <View style={styles.input}><TextInput value={selectedTemplate} onChangeText={setSelectedTemplate} placeholder="Paste/select test template ID" placeholderTextColor={C.muted}/></View>
-                {mockTemplates.map(t=><TouchableOpacity key={t.id} style={styles.taskRow} onPress={()=>setSelectedTemplate(t.id)}><Text style={{color:C.text,flex:1,fontWeight:"700"}}>{t.title} · {t.test_mode} · {t.duration_minutes} min</Text><Text style={{color:selectedTemplate===t.id?C.teal:C.muted}}>●</Text></TouchableOpacity>)}
-                <TouchableOpacity style={styles.primaryBtn} onPress={startRealMock}><Text style={styles.primaryBtnText}>Start Real Test</Text></TouchableOpacity>
-              </> : <Text style={{color:C.muted}}>No published test template available. Admin must publish a template with approved questions; demo questions are not used.</Text>}
-            </> : mockQuestions.length ? <>
-              <View style={{flexDirection:"row",justifyContent:"space-between",marginBottom:12}}><Text style={{fontWeight:"700",color:C.muted}}>Question {qIdx+1} of {mockQuestions.length}</Text><Text style={{fontWeight:"800",color:C.success}}>{formatTimer(timerSec)}</Text></View>
-              <Text style={{fontSize:17,fontWeight:"700",color:C.text,marginBottom:16}}>{mockQuestions[qIdx]?.prompt_text}</Text>
-              {optionEntries(mockQuestions[qIdx]?.options).map(o=><TouchableOpacity key={o.key} style={[styles.optRow,answers[mockQuestions[qIdx].question_id]===o.key&&styles.optSel]} onPress={()=>setAnswers(a=>({...a,[mockQuestions[qIdx].question_id]:o.key}))}><Text style={{fontWeight:"800",color:C.purple,marginRight:10}}>{o.key}</Text><Text style={{color:C.text,flex:1}}>{o.text}</Text></TouchableOpacity>)}
-              <View style={{flexDirection:"row",gap:10,marginTop:16}}><TouchableOpacity style={[styles.secondaryBtn,{flex:1}]} disabled={qIdx===0} onPress={()=>setQIdx(qIdx-1)}><Text style={{color:C.purple,fontWeight:"700"}}>Previous</Text></TouchableOpacity><TouchableOpacity style={[styles.primaryBtn,{flex:1}]} onPress={()=>qIdx<mockQuestions.length-1?setQIdx(qIdx+1):submitRealMock()}><Text style={styles.primaryBtnText}>{qIdx<mockQuestions.length-1?"Next":"Submit"}</Text></TouchableOpacity></View>
-            </> : <Text style={{color:C.muted}}>No questions in this attempt.</Text>}
-          </View>
-        )}
-
-        {/* RESULT SCREEN */}
-        {screen === "result" && (
-          <View style={[styles.card, { alignItems: "center" }]}>
-            <Text style={{ fontSize: 22, fontWeight: "800", color: C.text, marginBottom: 8 }}>Test Completed!</Text>
-            <Text style={{ fontSize: 40, fontWeight: "800", color: C.purple }}>{pct}%</Text>
-            <Text style={{ color: C.teal, fontWeight: "700", marginBottom: 18 }}>Accuracy</Text>
-            <View style={{ width: "100%", gap: 8, marginBottom: 20 }}>
-              <View style={styles.statRow}><Text style={{ color: C.success, fontWeight: "700" }}>Correct</Text><Text style={{ fontWeight: "800" }}>{correctCount}</Text></View>
-              <View style={styles.statRow}><Text style={{ color: C.danger, fontWeight: "700" }}>Incorrect</Text><Text style={{ fontWeight: "800" }}>{wrongCount}</Text></View>
-            </View>
-            <TouchableOpacity style={[styles.primaryBtn, { width: "100%" }]} onPress={() => setScreen("performance")}>
-              <Text style={styles.primaryBtnText}>View Analysis</Text>
+      <View style={styles.bodyPad}>
+        <View style={styles.searchBar}>
+          <Text style={{ fontSize: 16, marginRight: 8 }}>🔍</Text>
+          <TextInput
+            style={{ flex: 1, color: PALETTE.ink, fontSize: 14, paddingVertical: 8 }}
+            placeholder="Search any exam in India..."
+            placeholderTextColor={PALETTE.muted}
+            value={catalogSearch}
+            onChangeText={setCatalogSearch}
+          />
+          {!!catalogSearch && (
+            <TouchableOpacity onPress={() => setCatalogSearch("")}>
+              <Text style={{ color: PALETTE.muted, fontWeight: "700", paddingHorizontal: 6 }}>✕</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[styles.secondaryBtn, { width: "100%", marginTop: 10 }]} onPress={() => { setAnswers({}); setQIdx(0); setMockAttemptId(""); setMockQuestions([]); setMockResult(null); setScreen("mock_test"); }}>
-              <Text style={{ color: C.purple, fontWeight: "700" }}>Back to Tests</Text>
+          )}
+        </View>
+
+        {/* Select Your State Bar */}
+        <TouchableOpacity style={styles.stateSelectorBar} onPress={() => setStateModalOpen(true)}>
+          <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
+            <Text style={{ fontSize: 18, marginRight: 8 }}>📍</Text>
+            <View>
+              <Text style={styles.stateSelectorTitle}>Select Your State</Text>
+              <Text style={styles.stateSelectorSub}>Get state-wise exams & syllabus</Text>
+            </View>
+          </View>
+          <View style={styles.statePill}>
+            <Text style={styles.statePillText}>🇮🇳 {currentStateObj.name} ▾</Text>
+          </View>
+        </TouchableOpacity>
+
+        {/* Choose Category (10 Cards) */}
+        <View style={styles.secHeader}>
+          <Text style={styles.secTitle}>Choose Category</Text>
+          {selectedCategorySlug ? (
+            <TouchableOpacity onPress={() => setSelectedCategorySlug("")}>
+              <Text style={styles.secLink}>Show All →</Text>
             </TouchableOpacity>
-          </View>
-        )}
+          ) : (
+            <Text style={styles.secLink}>10 Categories</Text>
+          )}
+        </View>
 
-        {/* PERFORMANCE SCREEN */}
-        {screen === "performance" && (
-          <View style={styles.card}>
-            <View style={styles.segmentRow}>{(["weekly","monthly","all"] as const).map((t)=><TouchableOpacity key={t} style={[styles.segBtn,perfTab===t&&styles.segActive]} onPress={()=>setPerfTab(t)}><Text style={[styles.segText,perfTab===t&&styles.segTextActive]}>{t.toUpperCase()}</Text></TouchableOpacity>)}</View>
-            <TouchableOpacity style={styles.primaryBtn} onPress={loadPerformance}><Text style={styles.primaryBtnText}>Load Live Dashboard</Text></TouchableOpacity>
-            <View style={{flexDirection:"row",gap:8,marginTop:10}}><TouchableOpacity style={[styles.secondaryBtn,{flex:1}]} onPress={()=>generatePerformanceReport("weekly")}><Text style={{color:C.purple,fontWeight:"700"}}>Weekly Report</Text></TouchableOpacity><TouchableOpacity style={[styles.secondaryBtn,{flex:1}]} onPress={()=>generatePerformanceReport("monthly")}><Text style={{color:C.purple,fontWeight:"700"}}>Monthly Report</Text></TouchableOpacity></View>
-            {performanceMsg ? <Text style={{color:C.muted,marginTop:10}}>{performanceMsg}</Text> : null}
-            {liveDashboard ? <View style={{marginTop:12}}>{Object.entries(liveDashboard).map(([k,v])=><View key={k} style={styles.statRow}><Text style={{color:C.muted,flex:1}}>{k.replace(/_/g," ")}</Text><Text style={{color:C.text,fontWeight:"800",maxWidth:"60%",textAlign:"right"}}>{typeof v==="object"?JSON.stringify(v):String(v ?? "—")}</Text></View>)}</View> : <Text style={{color:C.muted,marginTop:12}}>No dashboard data loaded. Complete real learning activities first.</Text>}
-            {liveRecommendations.length ? <View style={{marginTop:16}}><Text style={{fontWeight:"800",color:C.text,marginBottom:8}}>Recommendations</Text>{liveRecommendations.map((r:any,i:number)=><View key={String(r.id||i)} style={styles.taskRow}><Text style={{color:C.text,flex:1}}>{String(r.reason_text || r.title || r.target_type || "Recommendation")}</Text></View>)}</View> : null}
-            {performanceReports.length ? <View style={{marginTop:16}}><Text style={{fontWeight:"800",color:C.text,marginBottom:8}}>Saved Reports</Text>{performanceReports.map((r:any,i:number)=><View key={String(r.id||i)} style={styles.taskRow}><Text style={{color:C.text,flex:1,fontWeight:"700"}}>{String(r.report_type || "Report")}</Text><Text style={{color:C.muted,fontSize:11}}>{String(r.created_at || "Saved")}</Text></View>)}</View> : null}
-          </View>
-        )}
+        <View style={styles.twoColGrid}>
+          {categoriesList.map((cat) => {
+            const isSel = selectedCategorySlug === cat.slug;
+            return (
+              <TouchableOpacity
+                key={cat.slug}
+                style={[
+                  styles.catCard,
+                  { backgroundColor: cat.tint, borderColor: isSel ? cat.accent : "transparent" },
+                ]}
+                onPress={() => setSelectedCategorySlug(isSel ? "" : cat.slug)}
+              >
+                <Text style={{ fontSize: 22, marginRight: 8 }}>{cat.icon}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.catTitle} numberOfLines={1}>{cat.name}</Text>
+                  <Text style={styles.catSub} numberOfLines={1}>{cat.subtitle}</Text>
+                </View>
+                <Text style={{ color: cat.accent, fontWeight: "800" }}>›</Text>
+              </TouchableOpacity>
+            );
+          })}
+        </View>
 
-        {/* STUDY PLANNER */}
-        {screen === "planner" && (
-          <View style={styles.card}>
-            <View style={styles.segmentRow}>
-              <TouchableOpacity style={[styles.segBtn, plannerTab === "today" && styles.segActive]} onPress={() => setPlannerTab("today")}>
-                <Text style={[styles.segText, plannerTab === "today" && styles.segTextActive]}>Today</Text>
-              </TouchableOpacity>
-              <TouchableOpacity style={[styles.segBtn, plannerTab === "week" && styles.segActive]} onPress={() => setPlannerTab("week")}>
-                <Text style={[styles.segText, plannerTab === "week" && styles.segTextActive]}>This Week</Text>
-              </TouchableOpacity>
-            </View>
-            {plannerMessage ? <Text style={{color:C.muted,marginBottom:8}}>{plannerMessage}</Text> : null}
-            {tasks.length ? tasks.map((t) => (
-              <TouchableOpacity key={t.id} style={styles.taskRow} onPress={async () => {
-                const r = await mobileApi.completeTask(t.id);
-                if (r.success) setTasks(prev => prev.map(x => x.id === t.id ? {...x,done:true} : x));
-                else setPlannerMessage(r.error?.message || "Task update failed.");
-              }}>
-                <Text style={{ fontSize: 16, marginRight: 10, color: t.done ? C.teal : C.muted }}>{t.done ? "☑" : "☐"}</Text>
-                <Text style={{ color: C.text, textDecorationLine: t.done ? "line-through" : "none", flex: 1 }}>{t.title}</Text>
-              </TouchableOpacity>
-            )) : <Text style={{color:C.muted}}>No plan loaded. Generate your adaptive plan below.</Text>}
-            <TouchableOpacity style={[styles.primaryBtn,{marginTop:12}]} onPress={async()=>{
-              const r = await mobileApi.generatePlan(180);
-              if(r.success){const p:any=(r.data as any).plan;setTasks((p?.tasks||[]).map((t:any)=>({id:String(t.id),title:`${t.subject_name||"Study"} · ${t.title} (${t.estimated_minutes||0} min)`,done:t.status==="completed"||t.is_completed})));setPlannerMessage("Adaptive plan generated and saved.");}
-              else setPlannerMessage(r.error?.message||"Could not generate plan.");
-            }}><Text style={styles.primaryBtnText}>Generate Adaptive Plan</Text></TouchableOpacity>
-          </View>
-        )}
-
-        {/* MY NOTES */}
-        {screen === "notes" && (
-          <View>
-            <View style={{ flexDirection: "row", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
-              {["All", "General", "Linked Topic"].map((f) => (
-                <TouchableOpacity key={f} style={[styles.chip, noteFilter === f && styles.chipActive]} onPress={() => setNoteFilter(f)}>
-                  <Text style={{ color: noteFilter === f ? "#FFF" : C.text, fontWeight: "700", fontSize: 12 }}>{f}</Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            <View style={[styles.card, { marginBottom: 14 }]}>
-              <TextInput style={styles.input} placeholder="Note Title" placeholderTextColor={C.muted} value={noteTitle} onChangeText={setNoteTitle} />
-              <TextInput style={[styles.input, { height: 70 }]} placeholder="Key formulas / points..." placeholderTextColor={C.muted} multiline value={noteBody} onChangeText={setNoteBody} />
-              <TouchableOpacity style={styles.primaryBtn} onPress={addNote}><Text style={styles.primaryBtnText}>+ Create New Note</Text></TouchableOpacity>
-            </View>
-            {notes.filter((n) => noteFilter === "All" || n.cat === noteFilter).map((n) => (
-              <View key={n.id} style={[styles.card, { marginBottom: 10 }]}>
-                <Text style={{ fontWeight: "800", color: C.text, fontSize: 15 }}>{n.title}</Text>
-                <Text style={{ color: C.muted, marginTop: 4, fontSize: 13 }}>{n.body}</Text>
+        {/* Popular Exams Horizontal Strip */}
+        <View style={styles.secHeader}>
+          <Text style={styles.secTitle}>🔥 Popular Exams ({currentStateObj.name})</Text>
+        </View>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
+          {popularExams.map((ex) => (
+            <TouchableOpacity key={ex.slug} style={styles.popCard} onPress={() => openExamSetup(ex)}>
+              <View style={[styles.emblemCircle, { backgroundColor: ex.accent }]}>
+                <Text style={styles.emblemText}>{ex.badge}</Text>
               </View>
-            ))}
-          </View>
-        )}
+              <Text style={styles.popName} numberOfLines={2}>{ex.name}</Text>
+              <Text style={styles.popAuth} numberOfLines={1}>{ex.authority}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
 
-        {/* REFER & EARN WALLET */}
-        {screen === "refer" && (
+        {/* Filtered Exam Results List */}
+        <View style={styles.secHeader}>
+          <Text style={styles.secTitle}>
+            Available Exams ({catalogExams.length})
+          </Text>
+        </View>
+        {catalogLoading ? (
+          <ActivityIndicator color={PALETTE.royalBright} style={{ marginVertical: 20 }} />
+        ) : (
+          catalogExams.slice(0, 40).map((ex) => (
+            <TouchableOpacity key={ex.slug} style={styles.examRowCard} onPress={() => openExamSetup(ex)}>
+              <View style={[styles.emblemCircleSmall, { backgroundColor: ex.accent }]}>
+                <Text style={styles.emblemTextSmall}>{ex.badge}</Text>
+              </View>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.examRowTitle}>{ex.name}</Text>
+                <Text style={styles.examRowSub}>
+                  {ex.authority} • {ex.subjects.length} Subjects
+                </Text>
+              </View>
+              <Text style={{ color: PALETTE.royalBright, fontWeight: "800", fontSize: 18 }}>›</Text>
+            </TouchableOpacity>
+          ))
+        )}
+      </View>
+    </ScrollView>
+  );
+
+  // ── SCREEN 3B: PERSONALIZED HOME + QUICK TOOLS + LIVE LEADERBOARD (1000025129.png) ──
+  const renderHome = () => {
+    const top3: any[] = lbData?.top_three || [];
+    const rest: any[] = (lbData?.entries || []).slice(0, 3);
+
+    return (
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
+        <View style={styles.homeHeader}>
+          <View style={styles.homeTopBar}>
+            <TouchableOpacity onPress={() => setScreen("exam_hub")}>
+              <Text style={{ color: "#FFF", fontSize: 22, fontWeight: "800" }}>☰</Text>
+            </TouchableOpacity>
+            <View style={{ flexDirection: "row", alignItems: "center" }}>
+              <TouchableOpacity style={styles.bellBadge} onPress={() => setScreen("settings")}>
+                <Text style={{ fontSize: 16 }}>⚙️</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.avatarMini} onPress={() => setScreen("profile")}>
+                <Text style={styles.avatarMiniText}>{initials}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+
+          <Text style={styles.greetingSmall}>Good Morning,</Text>
+          <Text style={styles.greetingName}>{displayName} 👋</Text>
+
+          {/* Active State + Exam + Class Pill Right at Top */}
+          <TouchableOpacity style={styles.activeScopePill} onPress={() => setScreen("exam_hub")}>
+            <Text style={styles.activeScopeText} numberOfLines={1}>
+              📍 {activeScopeSummary || "Select State & Exam"}
+            </Text>
+            <Text style={styles.activeScopeChange}>Change ▾</Text>
+          </TouchableOpacity>
+
           <View style={styles.heroCard}>
-            <Text style={styles.pillBadgeText}>REFER &amp; EARN WALLET</Text>
-            {referralInfo ? <><Text style={{ color: "#FFF", fontSize: 16, fontWeight: "700", marginVertical: 8 }}>Your referral code</Text><Text selectable style={{ color: "#FFF", fontSize: 28, fontWeight: "800", marginBottom: 14 }}>{String(referralInfo.referral_code || "—")}</Text><Text style={{color:"#CBD5E1",fontSize:13}}>Wallet balance: ₹{String(referralInfo.wallet?.balance_inr || "0.00")}</Text><Text style={{color:"#CBD5E1",fontSize:13,marginTop:4}}>Earned today: ₹{String(referralInfo.wallet?.today_earned_inr || "0.00")}</Text></> : <Text style={{color:"#CBD5E1",fontSize:13}}>{referralMsg || "Loading your real referral wallet…"}</Text>}
+            <View style={{ flex: 1 }}>
+              <Text style={styles.heroTitle}>Your AI Learning Journey Starts Here!</Text>
+              <Text style={styles.heroSub}>Study Smart • Score High</Text>
+              <TouchableOpacity style={styles.goldCta} onPress={() => setScreen("ai")}>
+                <Text style={styles.goldCtaText}>Start Learning →</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={{ fontSize: 54, marginLeft: 8 }}>🧑‍🎓</Text>
+          </View>
+        </View>
+
+        <View style={styles.bodyPad}>
+          {reminders.length > 0 && (
+            <TouchableOpacity
+              style={[styles.stateSelectorBar, { backgroundColor: "#FEF3C7", borderColor: "#FACC15" }]}
+              onPress={() => setScreen((reminders[0].action_screen as Screen) || "ai")}
+            >
+              <View style={{ flex: 1 }}>
+                <Text style={[styles.stateSelectorTitle, { color: "#92400E" }]}>{reminders[0].title}</Text>
+                <Text style={[styles.stateSelectorSub, { color: "#78350F", marginTop: 2 }]}>{reminders[0].body}</Text>
+              </View>
+              <Text style={{ fontWeight: "900", color: "#B45309", marginLeft: 8 }}>Go →</Text>
+            </TouchableOpacity>
+          )}
+          <Text style={styles.secTitle}>Quick Tools</Text>
+          <View style={styles.twoColGrid}>
+            {QUICK_TOOLS.map((tool) => (
+              <TouchableOpacity
+                key={tool.id}
+                style={[styles.toolCard, { backgroundColor: tool.bg }]}
+                onPress={() => setScreen(tool.id)}
+              >
+                <Text style={{ fontSize: 26, marginRight: 10 }}>{tool.icon}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.toolTitle}>{tool.title}</Text>
+                  <Text style={styles.toolSub}>{tool.sub}</Text>
+                </View>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {/* Live Leaderboard Card Below Quick Tools (1000025129.png) */}
+          <View style={styles.lbCard}>
+            <View style={styles.lbCardTop}>
+              <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
+                <Text style={{ fontSize: 26, marginRight: 10 }}>🏆</Text>
+                <View>
+                  <Text style={styles.lbCardTitle}>Leaderboard</Text>
+                  <Text style={styles.lbCardSub}>Top Performers in Mock Test</Text>
+                </View>
+              </View>
+              <TouchableOpacity style={styles.lbViewAllBtn} onPress={() => setScreen("leaderboard")}>
+                <Text style={styles.lbViewAllText}>View All →</Text>
+              </TouchableOpacity>
+            </View>
+
+            {lbLoading ? (
+              <ActivityIndicator color="#FFF" style={{ marginVertical: 20 }} />
+            ) : top3.length === 0 ? (
+              <View style={styles.lbEmptyBox}>
+                <Text style={styles.lbEmptyTitle}>No Mock Test Ranks Yet</Text>
+                <Text style={styles.lbEmptySub}>
+                  Mock Test submit karte hi highest score wale students Rank 1, 2, 3 par live dikhenge (zero demo data).
+                </Text>
+                <TouchableOpacity style={styles.goldCta} onPress={() => setScreen("practice")}>
+                  <Text style={styles.goldCtaText}>Take First Mock Test →</Text>
+                </TouchableOpacity>
+              </View>
+            ) : (
+              <>
+                <View style={styles.podiumRow}>
+                  {/* Rank 2 */}
+                  <View style={styles.podiumCol}>
+                    {top3[1] ? (
+                      <>
+                        <View style={styles.podiumAvatar}><Text style={styles.podiumInit}>{top3[1].initials}</Text></View>
+                        <Text style={styles.podiumName} numberOfLines={1}>{top3[1].name}</Text>
+                        <Text style={styles.podiumScore}>{top3[1].score_label}</Text>
+                        <View style={[styles.podiumBar, { height: 48, backgroundColor: "#60A5FA" }]}>
+                          <Text style={styles.podiumRankNum}>2</Text>
+                        </View>
+                      </>
+                    ) : <View style={{ height: 90 }} />}
+                  </View>
+
+                  {/* Rank 1 */}
+                  <View style={styles.podiumCol}>
+                    <Text style={{ fontSize: 18 }}>👑</Text>
+                    <View style={[styles.podiumAvatar, { borderColor: PALETTE.gold, borderWidth: 3 }]}>
+                      <Text style={styles.podiumInit}>{top3[0].initials}</Text>
+                    </View>
+                    <Text style={styles.podiumName} numberOfLines={1}>{top3[0].name}</Text>
+                    <Text style={[styles.podiumScore, { color: PALETTE.gold }]}>{top3[0].score_label}</Text>
+                    <View style={[styles.podiumBar, { height: 64, backgroundColor: PALETTE.gold }]}>
+                      <Text style={[styles.podiumRankNum, { color: PALETTE.royalDeep }]}>1</Text>
+                    </View>
+                  </View>
+
+                  {/* Rank 3 */}
+                  <View style={styles.podiumCol}>
+                    {top3[2] ? (
+                      <>
+                        <View style={styles.podiumAvatar}><Text style={styles.podiumInit}>{top3[2].initials}</Text></View>
+                        <Text style={styles.podiumName} numberOfLines={1}>{top3[2].name}</Text>
+                        <Text style={styles.podiumScore}>{top3[2].score_label}</Text>
+                        <View style={[styles.podiumBar, { height: 40, backgroundColor: "#EA580C" }]}>
+                          <Text style={styles.podiumRankNum}>3</Text>
+                        </View>
+                      </>
+                    ) : <View style={{ height: 90 }} />}
+                  </View>
+                </View>
+
+                {rest.length > 0 && (
+                  <View style={styles.lbMiniList}>
+                    {rest.map((r) => (
+                      <View key={r.rank} style={styles.lbMiniRow}>
+                        <View style={styles.rankBadge}><Text style={styles.rankBadgeText}>{r.rank}</Text></View>
+                        <Text style={styles.lbMiniName} numberOfLines={1}>{r.name}</Text>
+                        <Text style={styles.lbMiniScore}>{r.score_label}</Text>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </>
+            )}
+          </View>
+        </View>
+      </ScrollView>
+    );
+  };
+
+  // ── SCREEN 4: FULL LEADERBOARD (1000025130.png) ────────────────────────────
+  const renderLeaderboardScreen = () => {
+    const top3: any[] = lbData?.top_three || [];
+    const rest: any[] = lbData?.entries || [];
+    const myRank = lbData?.my_rank;
+
+    return (
+      <View style={{ flex: 1, backgroundColor: PALETTE.bg }}>
+        <View style={styles.subHeader}>
+          <TouchableOpacity onPress={() => setScreen("home")}>
+            <Text style={styles.subHeaderBack}>←</Text>
+          </TouchableOpacity>
+          <Text style={styles.subHeaderTitle}>🏆 Leaderboard</Text>
+          <TouchableOpacity onPress={() => setScreen("home")}>
+            <Text style={{ fontSize: 18 }}>🏠</Text>
+          </TouchableOpacity>
+        </View>
+
+        <ScrollView contentContainerStyle={{ paddingBottom: 110 }}>
+          <View style={styles.lbHeroBanner}>
+            <Text style={{ fontSize: 48 }}>🏆</Text>
+            <View style={{ flex: 1, marginLeft: 14 }}>
+              <Text style={styles.lbHeroTitle}>Top Performers in Mock Test</Text>
+              <Text style={styles.lbHeroSub}>Keep Learning, Keep Winning!</Text>
+            </View>
+          </View>
+
+          <View style={styles.filterPillsRow}>
+            {[
+              { id: "all_time" as const, label: "★ All Time" },
+              { id: "month" as const, label: "📅 This Month" },
+              { id: "week" as const, label: "📅 This Week" },
+            ].map((p) => (
+              <TouchableOpacity
+                key={p.id}
+                style={[styles.filterPill, lbPeriod === p.id && styles.filterPillActive]}
+                onPress={() => setLbPeriod(p.id)}
+              >
+                <Text style={[styles.filterPillText, lbPeriod === p.id && styles.filterPillTextActive]}>{p.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          {lbLoading ? (
+            <ActivityIndicator color={PALETTE.royalBright} style={{ marginTop: 30 }} />
+          ) : top3.length === 0 ? (
+            <View style={[styles.card, { margin: 16, alignItems: "center" }]}>
+              <Text style={{ fontSize: 38 }}>🎯</Text>
+              <Text style={[styles.secTitle, { marginTop: 8 }]}>No Submissions Yet</Text>
+              <Text style={{ color: PALETTE.slate, textAlign: "center", marginTop: 6 }}>
+                Is period me abhi kisi student ka Mock Test submit nahi hua hai. Pehla test dekar Rank 1 ban sakte ho!
+              </Text>
+            </View>
+          ) : (
+            <View style={{ paddingHorizontal: 16 }}>
+              <View style={[styles.lbCard, { marginTop: 0 }]}>
+                <View style={styles.podiumRow}>
+                  <View style={styles.podiumCol}>
+                    {top3[1] && (
+                      <>
+                        <View style={styles.podiumAvatar}><Text style={styles.podiumInit}>{top3[1].initials}</Text></View>
+                        <Text style={styles.podiumName} numberOfLines={1}>{top3[1].name}</Text>
+                        <Text style={styles.podiumScore}>{top3[1].score_label}</Text>
+                        <View style={[styles.podiumBar, { height: 52, backgroundColor: "#60A5FA" }]}>
+                          <Text style={styles.podiumRankNum}>2</Text>
+                        </View>
+                      </>
+                    )}
+                  </View>
+                  <View style={styles.podiumCol}>
+                    <Text style={{ fontSize: 20 }}>👑</Text>
+                    <View style={[styles.podiumAvatar, { borderColor: PALETTE.gold, borderWidth: 3 }]}>
+                      <Text style={styles.podiumInit}>{top3[0].initials}</Text>
+                    </View>
+                    <Text style={styles.podiumName} numberOfLines={1}>{top3[0].name}</Text>
+                    <Text style={[styles.podiumScore, { color: PALETTE.gold }]}>{top3[0].score_label}</Text>
+                    <View style={[styles.podiumBar, { height: 70, backgroundColor: PALETTE.gold }]}>
+                      <Text style={[styles.podiumRankNum, { color: PALETTE.royalDeep }]}>1</Text>
+                    </View>
+                  </View>
+                  <View style={styles.podiumCol}>
+                    {top3[2] && (
+                      <>
+                        <View style={styles.podiumAvatar}><Text style={styles.podiumInit}>{top3[2].initials}</Text></View>
+                        <Text style={styles.podiumName} numberOfLines={1}>{top3[2].name}</Text>
+                        <Text style={styles.podiumScore}>{top3[2].score_label}</Text>
+                        <View style={[styles.podiumBar, { height: 42, backgroundColor: "#EA580C" }]}>
+                          <Text style={styles.podiumRankNum}>3</Text>
+                        </View>
+                      </>
+                    )}
+                  </View>
+                </View>
+              </View>
+
+              {rest.length > 0 && (
+                <View style={[styles.card, { marginTop: 12 }]}>
+                  <View style={styles.tableHeadRow}>
+                    <Text style={styles.tableHeadText}>Rank</Text>
+                    <Text style={[styles.tableHeadText, { flex: 1, marginLeft: 16 }]}>Student Name</Text>
+                    <Text style={styles.tableHeadText}>Score</Text>
+                  </View>
+                  {rest.map((r) => (
+                    <View key={r.rank} style={styles.lbMiniRow}>
+                      <View style={styles.rankBadge}><Text style={styles.rankBadgeText}>{r.rank}</Text></View>
+                      <Text style={styles.lbMiniName} numberOfLines={1}>
+                        {r.name} {r.is_me ? "(You)" : ""}
+                      </Text>
+                      <Text style={styles.lbMiniScore}>{r.score_label}</Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+            </View>
+          )}
+        </ScrollView>
+
+        {/* Sticky Bottom Your Rank Banner (1000025130.png) */}
+        <View style={styles.myRankSticky}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.myRankLabel}>Your Rank</Text>
+            <Text style={styles.myRankValue}>
+              {myRank?.ranked ? `#${myRank.rank} (${myRank.score_label})` : "Not in Top 10 Yet!"}
+            </Text>
+          </View>
+          <TouchableOpacity style={styles.myRankBtn} onPress={() => setScreen("practice")}>
+            <Text style={styles.myRankBtnText}>🏆 Take Mock Test & Improve</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+    );
+  };
+
+  // ── SCREEN 5: AI TEACHER ───────────────────────────────────────────────────
+  const renderAITeacher = () => (
+    <View style={{ flex: 1 }}>
+      <View style={styles.subHeader}>
+        <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+        <Text style={styles.subHeaderTitle}>🤖 AI Teacher</Text>
+        <TouchableOpacity onPress={() => setAiLang(aiLang === "hi" ? "en" : "hi")}>
+          <Text style={{ color: PALETTE.gold, fontWeight: "800" }}>{aiLang.toUpperCase()}</Text>
+        </TouchableOpacity>
+      </View>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 90 }}>
+        <View style={styles.aiHeroBox}>
+          <Text style={{ fontSize: 40 }}>🤖</Text>
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={styles.aiHeroTitle}>Hello {displayName}! 👋</Text>
+            <Text style={styles.aiHeroSub}>
+              Locked Syllabus: {activeScopeSummary || "Select Exam from Home"}
+            </Text>
+          </View>
+        </View>
+
+        {aiMessages.length === 0 && (
+          <View style={{ marginTop: 10 }}>
+            {[
+              "Explain today's important chapter step-by-step",
+              "Solve my doubt with simple examples",
+              "Ask me a practice question from my syllabus",
+              "Give 5 AI-Generated Practice questions (Not Official PYQ)",
+            ].map((prompt) => (
+              <TouchableOpacity key={prompt} style={styles.promptChip} onPress={() => handleSendAI(prompt)}>
+                <Text style={styles.promptChipText}>✨  {prompt}</Text>
+              </TouchableOpacity>
+            ))}
           </View>
         )}
 
-        {/* PROFILE / ACCOUNT MENU */}
-        {screen === "profile" && (
-          <View style={styles.card}>
-            <View style={{ flexDirection: "row", alignItems: "center", gap: 12, marginBottom: 18 }}>
-              <View style={[styles.avatarCircle, { width: 52, height: 52 }]}>
-                <Text style={{ color: "#FFF", fontWeight: "800", fontSize: 20 }}>{userName.charAt(0).toUpperCase()}</Text>
-              </View>
-              <View>
-                <Text style={{ fontSize: 18, fontWeight: "800", color: C.text }}>{userName}</Text>
-                <Text style={{ color: C.muted, fontSize: 13 }}>{exam} • {board}</Text>
-              </View>
-            </View>
-            {[
-              { label: "My Performance", go: "performance" as Screen },
-              { label: "Study Planner", go: "planner" as Screen },
-              { label: "My Notes", go: "notes" as Screen },
-              { label: "Refer & Earn Wallet", go: "refer" as Screen },
-              { label: "Change Exam Setup", go: "setup" as Screen },
-            ].map((item) => (
-              <TouchableOpacity key={item.label} style={styles.menuRow} onPress={() => setScreen(item.go)}>
-                <Text style={{ color: C.text, fontWeight: "600", fontSize: 15 }}>{item.label}</Text>
-                <Text style={{ color: C.muted }}>›</Text>
-              </TouchableOpacity>
-            ))}
-            <TouchableOpacity style={[styles.logoutBtn, { marginTop: 18 }]} onPress={handleLogout}>
-              <Text style={{ color: C.danger, fontWeight: "800", fontSize: 15 }}>Logout</Text>
+        {aiMessages.map((m) => (
+          <View key={m.id} style={[styles.chatBubble, m.role === "user" ? styles.chatUser : styles.chatBot]}>
+            <Text style={{ color: m.role === "user" ? "#FFF" : PALETTE.ink, fontSize: 14, lineHeight: 20 }}>{m.text}</Text>
+            {!!m.meta && <Text style={{ color: PALETTE.muted, fontSize: 11, marginTop: 4 }}>{m.meta}</Text>}
+          </View>
+        ))}
+        {aiLoading && <ActivityIndicator color={PALETTE.purple} style={{ marginVertical: 12 }} />}
+        {!!upgradeBanner && (
+          <View style={[styles.card, { borderColor: PALETTE.gold, backgroundColor: "#FEF9C3" }]}>
+            <Text style={{ fontWeight: "900", color: PALETTE.royalDeep, fontSize: 14 }}>⚡ Upgrade Your Plan</Text>
+            <Text style={{ color: PALETTE.ink, marginVertical: 6, fontSize: 13 }}>{upgradeBanner}</Text>
+            <TouchableOpacity style={styles.primaryBtn} onPress={() => { setUpgradeBanner(""); setScreen("subscription"); }}>
+              <Text style={styles.primaryBtnText}>View Plans (Starts ₹99) →</Text>
             </TouchableOpacity>
           </View>
         )}
       </ScrollView>
 
-      {/* FLOATING 5-TAB BOTTOM NAV (Home | Learn | AI | Practice | Profile) */}
-      {showBottomNav && (
-        <View style={styles.bottomNav}>
-          <TouchableOpacity style={styles.navItem} onPress={() => setScreen("home")}><Text style={[styles.navText, screen === "home" && styles.navActive]}>Home</Text></TouchableOpacity>
-          <TouchableOpacity style={styles.navItem} onPress={() => setScreen("learn")}><Text style={[styles.navText, screen === "learn" && styles.navActive]}>Learn</Text></TouchableOpacity>
-          <TouchableOpacity style={styles.aiFab} onPress={() => setScreen("ai_teacher")}><Text style={{ color: "#FFF", fontWeight: "900", fontSize: 14 }}>AI</Text></TouchableOpacity>
-          <TouchableOpacity style={styles.navItem} onPress={() => setScreen("mock_test")}><Text style={[styles.navText, screen === "mock_test" && styles.navActive]}>Practice</Text></TouchableOpacity>
-          <TouchableOpacity style={styles.navItem} onPress={() => setScreen("profile")}><Text style={[styles.navText, screen === "profile" && styles.navActive]}>Profile</Text></TouchableOpacity>
+      <View style={styles.chatInputBar}>
+        <TextInput
+          style={styles.chatInput}
+          placeholder="Type your question..."
+          placeholderTextColor={PALETTE.muted}
+          value={aiInput}
+          onChangeText={setAiInput}
+        />
+        <TouchableOpacity style={styles.chatSendBtn} onPress={() => handleSendAI()}>
+          <Text style={{ color: "#FFF", fontWeight: "800", fontSize: 16 }}>➤</Text>
+        </TouchableOpacity>
+      </View>
+    </View>
+  );
+
+  // ── SCREEN 6: PRACTICE & LIVE CBT MOCK TEST ────────────────────────────────
+  const renderPractice = () => {
+    if (activeMock) {
+      const qs: any[] = activeMock.questions || [];
+      return (
+        <View style={{ flex: 1 }}>
+          <View style={styles.subHeader}>
+            <TouchableOpacity onPress={() => setActiveMock(null)}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+            <Text style={styles.subHeaderTitle} numberOfLines={1}>{activeMock.title}</Text>
+            <Text style={{ color: PALETTE.gold, fontWeight: "800" }}>{qs.length} Qs</Text>
+          </View>
+          <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 100 }}>
+            {qs.map((q, idx) => (
+              <View key={q.question_id} style={styles.card}>
+                <Text style={styles.qTitle}>Q{idx + 1}. {q.prompt_text}</Text>
+                {(q.options || []).map((opt: any) => {
+                  const key = opt.key || opt.label || String(opt);
+                  const val = opt.text || opt.value || String(opt);
+                  const sel = mockAnswers[q.question_id] === key;
+                  return (
+                    <TouchableOpacity
+                      key={key}
+                      style={[styles.optBtn, sel && styles.optBtnSel]}
+                      onPress={() => setMockAnswers({ ...mockAnswers, [q.question_id]: key })}
+                    >
+                      <Text style={[styles.optText, sel && { color: "#FFF" }]}>{key}. {val}</Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </View>
+            ))}
+            <TouchableOpacity style={styles.primaryBtn} onPress={handleSubmitMock} disabled={mockLoading}>
+              <Text style={styles.primaryBtnText}>{mockLoading ? "Scoring on Server..." : "Submit Mock Test →"}</Text>
+            </TouchableOpacity>
+          </ScrollView>
         </View>
-      )}
+      );
+    }
+
+    return (
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
+        <View style={styles.subHeader}>
+          <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+          <Text style={styles.subHeaderTitle}>🎯 Practice & Mock Tests</Text>
+          <TouchableOpacity onPress={() => setScreen("exam_hub")}>
+            <Text style={{ color: PALETTE.gold, fontWeight: "700" }}>Switch</Text>
+          </TouchableOpacity>
+        </View>
+        <View style={styles.bodyPad}>
+          <View style={styles.card}>
+            <Text style={styles.secTitle}>Active Exam Scope</Text>
+            <Text style={{ color: PALETTE.slate, marginTop: 4 }}>{activeScopeSummary || "All Exams"}</Text>
+          </View>
+
+          {!!busyMsg && <Text style={styles.errorText}>{busyMsg}</Text>}
+
+          <Text style={[styles.secTitle, { marginTop: 12 }]}>Published CBT Mock Tests ({mockTests.length})</Text>
+          {mockTests.length === 0 ? (
+            <View style={styles.card}>
+              <Text style={{ color: PALETTE.slate }}>
+                Is exam ke liye abhi koi published Mock Test nahi hai. Admin Panel se test publish hote hi yahan live dikhega.
+              </Text>
+            </View>
+          ) : (
+            mockTests.map((t) => (
+              <TouchableOpacity key={t.id} style={styles.examRowCard} onPress={() => handleStartMock(t.id, t.title)}>
+                <View style={[styles.emblemCircleSmall, { backgroundColor: PALETTE.purple }]}>
+                  <Text style={styles.emblemTextSmall}>CBT</Text>
+                </View>
+                <View style={{ flex: 1, marginLeft: 12 }}>
+                  <Text style={styles.examRowTitle}>{t.title}</Text>
+                  <Text style={styles.examRowSub}>
+                    {t.duration_minutes} mins • +{t.marks_per_correct} / -{t.negative_marks}
+                  </Text>
+                </View>
+                <Text style={{ color: PALETTE.purple, fontWeight: "800" }}>Start →</Text>
+              </TouchableOpacity>
+            ))
+          )}
+        </View>
+      </ScrollView>
+    );
+  };
+
+  // ── SCREEN 7: DIAGNOSTIC TEST ──────────────────────────────────────────────
+  const renderDiagnostic = () => (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
+      <View style={styles.subHeader}>
+        <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+        <Text style={styles.subHeaderTitle}>📊 Diagnostic Test</Text>
+        <View style={{ width: 24 }} />
+      </View>
+      <View style={styles.bodyPad}>
+        <View style={styles.diagHero}>
+          <Text style={{ fontSize: 36 }}>📈</Text>
+          <Text style={styles.diagHeroTitle}>Find Your Learning Level</Text>
+          <Text style={styles.diagHeroSub}>Take a quick server-scored test and get a personalized study plan.</Text>
+          <TouchableOpacity style={styles.goldCta} onPress={handleStartDiagnostic} disabled={diagLoading}>
+            <Text style={styles.goldCtaText}>{diagLoading ? "Starting..." : "Start Diagnostic →"}</Text>
+          </TouchableOpacity>
+        </View>
+
+        {!!diagError && <Text style={styles.errorText}>{diagError}</Text>}
+
+        {diagSession?.current_question && (
+          <View style={styles.card}>
+            <Text style={styles.qTitle}>{diagSession.current_question.prompt_text}</Text>
+            {(diagSession.current_question.options || []).map((opt: any) => {
+              const key = opt.key || String(opt);
+              const val = opt.text || String(opt);
+              return (
+                <TouchableOpacity key={key} style={styles.optBtn} onPress={() => handleAnswerDiagnostic(key)}>
+                  <Text style={styles.optText}>{key}. {val}</Text>
+                </TouchableOpacity>
+              );
+            })}
+          </View>
+        )}
+
+        {diagReport && (
+          <View style={styles.card}>
+            <Text style={styles.secTitle}>Diagnostic Report Ready ✅</Text>
+            <Text style={{ color: PALETTE.slate, marginTop: 6 }}>{JSON.stringify(diagReport, null, 2)}</Text>
+          </View>
+        )}
+
+        <View style={styles.card}>
+          <Text style={styles.secTitle}>What You'll Get?</Text>
+          {["Your current level", "Personalized study plan", "Recommended weak topics"].map((x) => (
+            <Text key={x} style={{ color: PALETTE.slate, marginTop: 6, fontSize: 14 }}>✅  {x}</Text>
+          ))}
+        </View>
+      </View>
+    </ScrollView>
+  );
+
+  // ── SCREEN 8: SCOPED CLASS PDFs ────────────────────────────────────────────
+  const renderPdfs = () => (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
+      <View style={styles.subHeader}>
+        <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+        <Text style={styles.subHeaderTitle}>📄 Class & Exam PDFs</Text>
+        <View style={{ width: 24 }} />
+      </View>
+      <View style={styles.bodyPad}>
+        <View style={styles.card}>
+          <Text style={styles.secTitle}>Strict Syllabus Filter Active</Text>
+          <Text style={{ color: PALETTE.slate, marginTop: 4 }}>
+            Sirf {activeScopeSummary || "selected class/exam"} ke hi PDFs yahan dikhenge (zero mixing).
+          </Text>
+        </View>
+        {pdfDocs.length === 0 ? (
+          <View style={styles.card}>
+            <Text style={{ color: PALETTE.slate }}>
+              Abhi is class/exam ke liye koi published PDF upload nahi hua hai. Admin Panel se PDF publish hote hi yahan dikhega.
+            </Text>
+          </View>
+        ) : (
+          pdfDocs.map((d) => (
+            <View key={d.id} style={styles.examRowCard}>
+              <View style={[styles.emblemCircleSmall, { backgroundColor: "#BE185D" }]}>
+                <Text style={styles.emblemTextSmall}>PDF</Text>
+              </View>
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.examRowTitle}>{d.title}</Text>
+                <Text style={styles.examRowSub}>
+                  {d.class_or_level || "General"} • {d.subject_name || "All"} • {d.total_pages} pages
+                </Text>
+              </View>
+            </View>
+          ))
+        )}
+      </View>
+    </ScrollView>
+  );
+
+  // ── SCREEN 9: PROFILE & MODULAR SETTINGS ───────────────────────────────────
+  const renderProfile = () => (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
+      <View style={styles.profileArc}>
+        <TouchableOpacity style={styles.profileGear} onPress={() => setScreen("settings")}>
+          <Text style={{ fontSize: 20 }}>⚙️</Text>
+        </TouchableOpacity>
+      </View>
+      <View style={styles.profileAvatarWrap}>
+        <View style={styles.profileAvatarCircle}>
+          <Text style={styles.profileAvatarText}>{initials}</Text>
+        </View>
+        <Text style={styles.profileName}>{displayName}</Text>
+        <Text style={styles.profileSub}>{activeScopeSummary || user?.email}</Text>
+        <View style={styles.goldBadge}>
+          <Text style={styles.goldBadgeText}>👑 StudyVerse Learner</Text>
+        </View>
+      </View>
+
+      <View style={[styles.card, { marginHorizontal: 16 }]}>
+        {[
+          { label: "💎 Subscription & Plans (₹99–₹1999)", target: "subscription" as Screen },
+          { label: "🏆 Leaderboard", target: "leaderboard" as Screen },
+          { label: "📈 My Performance", target: "performance" as Screen },
+          { label: "📅 Study Planner", target: "planner" as Screen },
+          { label: "📝 My Notes", target: "notes" as Screen },
+          { label: "📄 Scoped Class PDFs", target: "pdfs" as Screen },
+          { label: "🎁 Refer & Earn", target: "refer" as Screen },
+          { label: "🗺️ Change State / Exam Setup", target: "exam_hub" as Screen },
+          { label: "⚙️ Settings & Security", target: "settings" as Screen },
+        ].map((item) => (
+          <TouchableOpacity key={item.label} style={styles.menuRow} onPress={() => setScreen(item.target)}>
+            <Text style={styles.menuRowText}>{item.label}</Text>
+            <Text style={{ color: PALETTE.muted, fontSize: 18 }}>›</Text>
+          </TouchableOpacity>
+        ))}
+        <TouchableOpacity style={[styles.menuRow, { borderBottomWidth: 0 }]} onPress={handleLogout}>
+          <Text style={[styles.menuRowText, { color: PALETTE.danger }]}>🚪 Logout</Text>
+        </TouchableOpacity>
+      </View>
+    </ScrollView>
+  );
+
+  const renderSettings = () => (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
+      <View style={styles.subHeader}>
+        <TouchableOpacity onPress={() => setScreen("profile")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+        <Text style={styles.subHeaderTitle}>⚙️ Settings</Text>
+        <View style={{ width: 24 }} />
+      </View>
+      <View style={styles.bodyPad}>
+        <View style={styles.card}>
+          <Text style={styles.secTitle}>Account & Syllabus</Text>
+          <TouchableOpacity style={styles.menuRow} onPress={() => setScreen("exam_hub")}>
+            <Text style={styles.menuRowText}>📍 State / Exam / Subjects</Text>
+            <Text style={{ color: PALETTE.royalBright, fontWeight: "700" }}>Change ›</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.menuRow} onPress={() => setAiLang(aiLang === "hi" ? "en" : "hi")}>
+            <Text style={styles.menuRowText}>🌐 AI Language</Text>
+            <Text style={{ color: PALETTE.purple, fontWeight: "700" }}>{aiLang === "hi" ? "Hindi" : "English"}</Text>
+          </TouchableOpacity>
+          <View style={[styles.menuRow, { borderBottomWidth: 0 }]}>
+            <Text style={styles.menuRowText}>🛡️ Anti-Hacker Security Shield</Text>
+            <Text style={{ color: PALETTE.success, fontWeight: "800" }}>ACTIVE</Text>
+          </View>
+        </View>
+      </View>
+    </ScrollView>
+  );
+
+  // ── SCREEN 10: TROPHY RESULT SCREEN ────────────────────────────────────────
+  const renderResult = () => (
+    <SafeAreaView style={styles.resultRoot}>
+      <Text style={{ fontSize: 72 }}>🏆</Text>
+      <Text style={styles.resultTitle}>Excellent!</Text>
+      <Text style={styles.resultSub}>You have completed {mockResult?.title || "the test"}</Text>
+
+      <View style={styles.resultStatsCard}>
+        <View style={styles.resultStatCol}>
+          <Text style={styles.resultStatLabel}>Score</Text>
+          <Text style={styles.resultStatVal}>{Math.round(Number(mockResult?.percentage || 0))}%</Text>
+        </View>
+        <View style={styles.resultStatCol}>
+          <Text style={styles.resultStatLabel}>Correct</Text>
+          <Text style={styles.resultStatVal}>
+            {mockResult?.correct_count || 0}/{mockResult?.total_questions || 0}
+          </Text>
+        </View>
+        <View style={styles.resultStatCol}>
+          <Text style={styles.resultStatLabel}>Time</Text>
+          <Text style={styles.resultStatVal}>{mockResult?.elapsedLabel || "00:00"}</Text>
+        </View>
+      </View>
+
+      <TouchableOpacity style={[styles.primaryBtn, { width: "86%" }]} onPress={() => setScreen("leaderboard")}>
+        <Text style={styles.primaryBtnText}>View Leaderboard Rank →</Text>
+      </TouchableOpacity>
+      <TouchableOpacity style={[styles.whiteOutlineBtn, { width: "86%", marginTop: 12 }]} onPress={() => setScreen("home")}>
+        <Text style={{ color: PALETTE.royalDeep, fontWeight: "800" }}>Back to Home</Text>
+      </TouchableOpacity>
+    </SafeAreaView>
+  );
+
+  // ── SIMPLE LIVE DATA SCREENS (NOTES / PLANNER / PERFORMANCE / COACH / REFER) ──
+  const renderNotes = () => (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
+      <View style={styles.subHeader}>
+        <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+        <Text style={styles.subHeaderTitle}>📝 My Notes</Text>
+        <View style={{ width: 24 }} />
+      </View>
+      <View style={styles.bodyPad}>
+        <View style={styles.card}>
+          <TextInput style={styles.input} placeholder="Note title..." value={noteTitle} onChangeText={setNoteTitle} />
+          <TextInput style={[styles.input, { height: 80 }]} placeholder="Write note..." multiline value={noteBody} onChangeText={setNoteBody} />
+          <TouchableOpacity style={styles.primaryBtn} onPress={handleCreateNote}>
+            <Text style={styles.primaryBtnText}>Save Note</Text>
+          </TouchableOpacity>
+        </View>
+        {notesList.map((n) => (
+          <View key={n.id} style={styles.card}>
+            <Text style={styles.examRowTitle}>{n.title}</Text>
+            <Text style={{ color: PALETTE.slate, marginTop: 4 }}>{n.body}</Text>
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+
+  const renderGenericDataScreen = (title: string, data: Record<string, any> | null, emptyText: string) => (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
+      <View style={styles.subHeader}>
+        <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+        <Text style={styles.subHeaderTitle}>{title}</Text>
+        <View style={{ width: 24 }} />
+      </View>
+      <View style={styles.bodyPad}>
+        <View style={styles.card}>
+          <Text style={{ color: PALETTE.slate, lineHeight: 20 }}>
+            {data ? JSON.stringify(data, null, 2) : emptyText}
+          </Text>
+        </View>
+      </View>
+    </ScrollView>
+  );
+
+  const renderSubscription = () => (
+    <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
+      <View style={styles.subHeader}>
+        <TouchableOpacity onPress={() => setScreen("profile")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+        <Text style={styles.subHeaderTitle}>💎 Subscription & Plans</Text>
+        <View style={{ width: 24 }} />
+      </View>
+      <View style={styles.bodyPad}>
+        <View style={[styles.card, { backgroundColor: PALETTE.royalDeep, borderColor: PALETTE.gold }]}>
+          <Text style={{ color: PALETTE.gold, fontWeight: "900", fontSize: 13 }}>ACTIVE PLAN</Text>
+          <Text style={{ color: "#FFF", fontSize: 22, fontWeight: "900", marginTop: 4 }}>
+            {mySub?.plan_name || "Free Starter"}
+          </Text>
+          <Text style={{ color: "#DBEAFE", fontSize: 13, marginTop: 4 }}>
+            Today's AI Tickets: {mySub?.daily_ai_tickets_remaining ?? 5} / {mySub?.daily_ai_tickets_limit ?? 5} left
+          </Text>
+        </View>
+
+        {!!orderNotice && <Text style={styles.noticeText}>{orderNotice}</Text>}
+
+        <Text style={[styles.secTitle, { marginBottom: 10 }]}>Choose Your Study Plan</Text>
+        {plansList.filter((p) => Number(p.price_inr) > 0).map((p) => (
+          <View key={p.slug} style={styles.card}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+              <Text style={styles.examRowTitle}>{p.name}</Text>
+              <Text style={{ color: PALETTE.purple, fontWeight: "900", fontSize: 18 }}>₹{Math.round(Number(p.price_inr))}</Text>
+            </View>
+            <Text style={{ color: PALETTE.slate, fontSize: 12, marginTop: 4 }}>
+              {p.quotas?.tagline || `${p.quotas?.daily_ai_tickets || 15} AI tickets/day • ${p.duration_days} days`}
+            </Text>
+            <TouchableOpacity
+              style={[styles.primaryBtn, { marginTop: 10, paddingVertical: 10 }]}
+              onPress={async () => {
+                setOrderNotice("Creating secure Razorpay order...");
+                const r = await mobileApi.createRazorpayOrder(p.slug);
+                setOrderNotice(r.success ? (r.data?.notice || "Order created!") : (r.error?.message || "Order error."));
+              }}
+            >
+              <Text style={styles.primaryBtnText}>Activate {p.name} →</Text>
+            </TouchableOpacity>
+          </View>
+        ))}
+
+        {paymentHistory.length > 0 && (
+          <View style={styles.card}>
+            <Text style={styles.secTitle}>Payment History</Text>
+            {paymentHistory.map((o) => (
+              <View key={o.id} style={styles.menuRow}>
+                <Text style={styles.menuRowText}>{o.plan_name} (₹{o.amount_inr})</Text>
+                <Text style={{ color: o.backend_verified ? PALETTE.success : PALETTE.muted, fontWeight: "700" }}>{o.status}</Text>
+              </View>
+            ))}
+          </View>
+        )}
+      </View>
+    </ScrollView>
+  );
+
+  if (screen === "result") return renderResult();
+
+  return (
+    <SafeAreaView style={styles.root}>
+      <StatusBar barStyle="light-content" backgroundColor={PALETTE.royalDeep} />
+      {screen === "exam_hub" && renderExamHub()}
+      {screen === "home" && renderHome()}
+      {screen === "leaderboard" && renderLeaderboardScreen()}
+      {screen === "ai" && renderAITeacher()}
+      {screen === "practice" && renderPractice()}
+      {screen === "diagnostic" && renderDiagnostic()}
+      {screen === "pdfs" && renderPdfs()}
+      {screen === "notes" && renderNotes()}
+      {screen === "profile" && renderProfile()}
+      {screen === "settings" && renderSettings()}
+      {screen === "subscription" && renderSubscription()}
+      {screen === "planner" && renderGenericDataScreen("📅 Study Planner", planData, "Today's plan load ho raha hai...")}
+      {screen === "performance" && renderGenericDataScreen("🏆 Performance", perfData, "Performance analytics load ho raha hai...")}
+      {screen === "coach" && renderGenericDataScreen("🎯 AI Topper Coach", coachData, "AI Coach overview load ho raha hai...")}
+      {screen === "refer" && renderGenericDataScreen("🎁 Refer & Earn", referralData, "Referral dashboard load ho raha hai...")}
+
+      {screen !== "leaderboard" && renderBottomNav()}
+
+      {/* STATE PICKER MODAL (ALL 28 STATES + 8 UTs) */}
+      <Modal visible={stateModalOpen} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.secHeader}>
+              <Text style={styles.secTitle}>🇮🇳 Select Your State / UT</Text>
+              <TouchableOpacity onPress={() => setStateModalOpen(false)}>
+                <Text style={{ color: PALETTE.danger, fontWeight: "800" }}>Close</Text>
+              </TouchableOpacity>
+            </View>
+            <ScrollView style={{ maxHeight: 420 }}>
+              {statesList.map((st) => (
+                <TouchableOpacity
+                  key={st.code}
+                  style={[styles.menuRow, selectedStateCode === st.code && { backgroundColor: "#EFF6FF" }]}
+                  onPress={() => {
+                    setSelectedStateCode(st.code);
+                    setStateModalOpen(false);
+                  }}
+                >
+                  <View>
+                    <Text style={styles.menuRowText}>{st.name}</Text>
+                    {!!st.board && <Text style={{ color: PALETTE.muted, fontSize: 12 }}>{st.board}</Text>}
+                  </View>
+                  {selectedStateCode === st.code && <Text style={{ color: PALETTE.royalBright, fontWeight: "800" }}>✓</Text>}
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+          </View>
+        </View>
+      </Modal>
+
+      {/* CASCADING EXAM -> CLASS -> SUBJECT SETUP MODAL */}
+      <Modal visible={!!setupExam} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={styles.modalSheet}>
+            <View style={styles.secHeader}>
+              <Text style={styles.secTitle} numberOfLines={1}>{setupExam?.name}</Text>
+              <TouchableOpacity onPress={() => setSetupExam(null)}>
+                <Text style={{ color: PALETTE.danger, fontWeight: "800" }}>Close</Text>
+              </TouchableOpacity>
+            </View>
+            <Text style={{ color: PALETTE.muted, fontSize: 12, marginBottom: 10 }}>
+              {setupExam?.authority} • State: {currentStateObj.name}
+            </Text>
+
+            {setupExam?.has_classes && (
+              <>
+                <Text style={{ fontWeight: "700", color: PALETTE.ink, marginBottom: 6 }}>Select Class</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+                  {(setupExam.classes || []).map((cls) => (
+                    <TouchableOpacity
+                      key={cls}
+                      style={[styles.chipBtn, setupClass === cls && styles.chipBtnActive]}
+                      onPress={() => refreshSetupSubjects(setupExam, cls, setupStream)}
+                    >
+                      <Text style={[styles.chipText, setupClass === cls && { color: "#FFF" }]}>{cls}</Text>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+                {(setupClass === "Class 11" || setupClass === "Class 12") && (
+                  <View style={{ flexDirection: "row", marginBottom: 10 }}>
+                    {["Science", "Commerce", "Arts"].map((stm) => (
+                      <TouchableOpacity
+                        key={stm}
+                        style={[styles.chipBtn, setupStream === stm && styles.chipBtnActive]}
+                        onPress={() => refreshSetupSubjects(setupExam, setupClass, stm)}
+                      >
+                        <Text style={[styles.chipText, setupStream === stm && { color: "#FFF" }]}>{stm}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
+                )}
+              </>
+            )}
+
+            <Text style={{ fontWeight: "700", color: PALETTE.ink, marginBottom: 6 }}>
+              Subjects for this Exam ({pickedSubjects.length} selected)
+            </Text>
+            <ScrollView style={{ maxHeight: 220, marginBottom: 12 }}>
+              {setupSubjects.map((sub) => {
+                const on = pickedSubjects.includes(sub);
+                return (
+                  <TouchableOpacity
+                    key={sub}
+                    style={[styles.subjectRow, on && styles.subjectRowOn]}
+                    onPress={() =>
+                      setPickedSubjects(on ? pickedSubjects.filter((x) => x !== sub) : [...pickedSubjects, sub])
+                    }
+                  >
+                    <Text style={{ color: PALETTE.ink, flex: 1 }}>{sub}</Text>
+                    <Text style={{ color: on ? PALETTE.success : PALETTE.muted, fontWeight: "800" }}>
+                      {on ? "✓" : "+"}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+
+            {!!setupNotice && <Text style={styles.errorText}>{setupNotice}</Text>}
+            <TouchableOpacity style={styles.primaryBtn} onPress={saveExamSelection} disabled={setupSaving}>
+              <Text style={styles.primaryBtnText}>
+                {setupSaving ? "Saving..." : "Lock Exam & Start Learning →"}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  fillCenter: { flex: 1, justifyContent: "center", alignItems: "center", padding: 24 },
-  logoMark: { width: 76, height: 76, borderRadius: 24, backgroundColor: C.purple, justifyContent: "center", alignItems: "center", marginBottom: 14 },
-  logoMarkText: { color: "#FFF", fontSize: 28, fontWeight: "900" },
-  splashTitle: { color: "#FFF", fontSize: 28, fontWeight: "900", letterSpacing: 1 },
-  splashSub: { color: "#CBD5E1", fontSize: 14, marginTop: 6 },
-  onboardHero: { height: "44%", backgroundColor: C.navy2, justifyContent: "center", alignItems: "center", borderBottomLeftRadius: 34, borderBottomRightRadius: 34 },
-  onboardBody: { flex: 1, padding: 26, justifyContent: "center" },
-  onboardTitle: { fontSize: 26, fontWeight: "900", color: C.text, textAlign: "center", marginBottom: 10 },
-  onboardSub: { fontSize: 14.5, color: C.muted, textAlign: "center", marginBottom: 22 },
-  dotsRow: { flexDirection: "row", justifyContent: "center", gap: 8, marginBottom: 24 },
-  dot: { width: 8, height: 8, borderRadius: 4, backgroundColor: "#CBD5E1" },
-  dotActive: { width: 24, backgroundColor: C.purple },
-  pillBadge: { backgroundColor: "rgba(94,234,212,0.18)", paddingHorizontal: 12, paddingVertical: 5, borderRadius: 999, marginBottom: 16 },
-  pillBadgeText: { color: "#5EEAD4", fontSize: 11, fontWeight: "800", letterSpacing: 0.8 },
-  authHeader: { backgroundColor: C.navy, paddingTop: 40, paddingBottom: 30, alignItems: "center", borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
-  authCard: { backgroundColor: C.card, margin: 18, borderRadius: 22, padding: 20, borderWidth: 1, borderColor: C.border },
-  segmentRow: { flexDirection: "row", backgroundColor: C.bg, borderRadius: 12, padding: 4, marginBottom: 16 },
-  segBtn: { flex: 1, paddingVertical: 10, borderRadius: 9, alignItems: "center" },
-  segActive: { backgroundColor: C.purple },
-  segText: { fontWeight: "700", color: C.muted, fontSize: 13 },
-  segTextActive: { color: "#FFF" },
-  input: { borderWidth: 1, borderColor: C.border, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 11, marginBottom: 12, color: C.text, backgroundColor: C.card },
-  eyeBtn: { paddingHorizontal: 12, paddingVertical: 11, borderRadius: 12, borderWidth: 1, borderColor: C.border },
-  primaryBtn: { backgroundColor: C.purple, borderRadius: 13, paddingVertical: 13, alignItems: "center", justifyContent: "center" },
-  primaryBtnText: { color: "#FFF", fontWeight: "800", fontSize: 14.5 },
-  secondaryBtn: { borderWidth: 1.5, borderColor: C.purple, borderRadius: 13, paddingVertical: 12, alignItems: "center" },
-  pageTitle: { fontSize: 24, fontWeight: "900", color: C.text, marginBottom: 4 },
-  stepCircle: { width: 28, height: 28, borderRadius: 14, backgroundColor: C.purple, alignItems: "center", justifyContent: "center" },
-  chip: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: 999, borderWidth: 1, borderColor: C.border, backgroundColor: C.bg },
-  chipActive: { backgroundColor: C.purple, borderColor: C.purple },
-  topBar: { backgroundColor: C.navy, paddingHorizontal: 18, paddingVertical: 14, flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
-  topBarTitle: { color: "#FFF", fontSize: 17, fontWeight: "800" },
-  timerPill: { backgroundColor: "rgba(255,255,255,0.12)", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 },
-  avatarCircle: { width: 34, height: 34, borderRadius: 17, backgroundColor: C.purpleLight, alignItems: "center", justifyContent: "center" },
-  heroCard: { backgroundColor: C.navy2, borderRadius: 20, padding: 20 },
-  card: { backgroundColor: C.card, borderRadius: 18, padding: 16, borderWidth: 1, borderColor: C.border },
-  sectionLabel: { fontSize: 15, fontWeight: "800", color: C.text, marginBottom: 10 },
-  bubble: { padding: 12, borderRadius: 14, marginBottom: 8, maxWidth: "86%" },
-  bubbleUser: { alignSelf: "flex-end", backgroundColor: C.purple },
-  bubbleAi: { alignSelf: "flex-start", backgroundColor: C.bg },
-  optRow: { flexDirection: "row", alignItems: "center", padding: 14, borderRadius: 12, borderWidth: 1, borderColor: C.border, marginBottom: 10 },
-  optSel: { backgroundColor: C.purple, borderColor: C.purple },
-  statRow: { flexDirection: "row", justifyContent: "space-between", padding: 12, borderRadius: 12, backgroundColor: C.bg },
-  taskRow: { flexDirection: "row", alignItems: "center", paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: C.border },
-  menuRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 14, borderBottomWidth: 1, borderBottomColor: C.border },
-  logoutBtn: { backgroundColor: "#FEE2E2", paddingVertical: 13, borderRadius: 12, alignItems: "center" },
-  bottomNav: { position: "absolute", bottom: 0, left: 0, right: 0, backgroundColor: C.card, borderTopWidth: 1, borderTopColor: C.border, flexDirection: "row", alignItems: "center", justifyContent: "space-around", paddingVertical: 10, paddingHorizontal: 6 },
-  navItem: { flex: 1, alignItems: "center", paddingVertical: 4 },
-  navText: { fontSize: 12, color: C.muted, fontWeight: "600" },
-  navActive: { color: C.purple, fontWeight: "800" },
-  aiFab: { width: 52, height: 52, borderRadius: 26, backgroundColor: C.purple, alignItems: "center", justifyContent: "center", marginTop: -24, borderWidth: 3, borderColor: C.card },
+  root: { flex: 1, backgroundColor: PALETTE.bg },
+  bodyPad: { padding: 16 },
+  // Splash
+  splashRoot: { flex: 1, backgroundColor: PALETTE.royalDeep, justifyContent: "space-between" },
+  splashCenter: { flex: 1, alignItems: "center", justifyContent: "center" },
+  splashLogoBox: {
+    width: 112, height: 112, borderRadius: 28, backgroundColor: PALETTE.royalMid,
+    borderWidth: 3, borderColor: PALETTE.gold, alignItems: "center", justifyContent: "center",
+  },
+  splashCap: { fontSize: 30 },
+  splashSV: { fontSize: 36, fontWeight: "900", color: "#FFF", marginTop: -4 },
+  splashTitle: { fontSize: 32, fontWeight: "900", color: "#FFF", marginTop: 18 },
+  splashTag: { color: "#DBEAFE", fontSize: 15, marginTop: 6, letterSpacing: 1 },
+  splashBottomWave: {
+    backgroundColor: "#FFF", borderTopLeftRadius: 36, borderTopRightRadius: 36,
+    paddingVertical: 28, alignItems: "center", borderTopWidth: 5, borderTopColor: PALETTE.gold,
+  },
+  splashBottomTitle: { fontSize: 18, fontWeight: "800", color: PALETTE.ink, marginTop: 10 },
+  splashBottomSub: { fontSize: 13, color: PALETTE.muted, marginTop: 4 },
+  // Auth
+  authRoot: { flex: 1, backgroundColor: "#FFF" },
+  authScroll: { padding: 24, alignItems: "center" },
+  authLogoTile: {
+    width: 78, height: 78, borderRadius: 22, backgroundColor: PALETTE.royalDeep,
+    borderWidth: 2, borderColor: PALETTE.gold, alignItems: "center", justifyContent: "center", marginTop: 16,
+  },
+  authLogoSV: { color: "#FFF", fontSize: 22, fontWeight: "900" },
+  authHeading: { fontSize: 26, fontWeight: "900", color: PALETTE.ink, marginTop: 12 },
+  authSub: { fontSize: 14, color: PALETTE.muted, marginBottom: 20 },
+  authToggle: {
+    flexDirection: "row", backgroundColor: "#F1F5F9", borderRadius: 999, padding: 4, width: "100%", marginBottom: 16,
+  },
+  authToggleBtn: { flex: 1, paddingVertical: 11, borderRadius: 999, alignItems: "center" },
+  authToggleActive: { backgroundColor: PALETTE.purple },
+  authToggleText: { fontWeight: "700", color: PALETTE.slate },
+  authToggleTextActive: { color: "#FFF" },
+  input: {
+    width: "100%", backgroundColor: "#F8FAFC", borderWidth: 1, borderColor: PALETTE.border,
+    borderRadius: 14, paddingHorizontal: 14, paddingVertical: 12, fontSize: 14, color: PALETTE.ink, marginBottom: 12,
+  },
+  passRow: { flexDirection: "row", alignItems: "center", width: "100%", marginBottom: 12 },
+  eyeBtn: { paddingHorizontal: 12, paddingVertical: 12 },
+  authRowBetween: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", width: "100%", marginBottom: 14 },
+  rememberRow: { flexDirection: "row", alignItems: "center" },
+  checkbox: { width: 18, height: 18, borderRadius: 5, borderWidth: 1.5, borderColor: PALETTE.purple, alignItems: "center", justifyContent: "center", marginRight: 8 },
+  checkboxOn: { backgroundColor: PALETTE.purple },
+  rememberText: { color: PALETTE.slate, fontSize: 13 },
+  forgotText: { color: PALETTE.royalBright, fontWeight: "700", fontSize: 13 },
+  primaryBtn: {
+    width: "100%", backgroundColor: PALETTE.purple, borderRadius: 999, paddingVertical: 14, alignItems: "center",
+  },
+  primaryBtnText: { color: "#FFF", fontWeight: "800", fontSize: 15 },
+  orText: { color: PALETTE.muted, marginVertical: 14, fontSize: 13 },
+  socialRow: { flexDirection: "row", width: "100%", justifyContent: "space-between" },
+  socialBtn: {
+    flex: 1, borderWidth: 1, borderColor: PALETTE.border, borderRadius: 999,
+    paddingVertical: 11, alignItems: "center", marginHorizontal: 5, backgroundColor: "#FFF",
+  },
+  socialBtnText: { fontWeight: "700", color: PALETTE.ink },
+  errorText: { color: PALETTE.danger, fontSize: 13, marginBottom: 10, textAlign: "center" },
+  noticeText: { color: PALETTE.royalBright, fontSize: 13, marginBottom: 10, textAlign: "center" },
+  // Exam Hub (1000025127.png)
+  hubHeader: {
+    backgroundColor: PALETTE.royalDeep, paddingHorizontal: 16, paddingTop: 14, paddingBottom: 18,
+    borderBottomLeftRadius: 28, borderBottomRightRadius: 28,
+  },
+  hubTopRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  hubLogoRow: { flexDirection: "row", alignItems: "center" },
+  miniSvBox: {
+    width: 42, height: 42, borderRadius: 12, backgroundColor: PALETTE.royalMid,
+    borderWidth: 2, borderColor: PALETTE.gold, alignItems: "center", justifyContent: "center", marginRight: 10,
+  },
+  miniSvText: { color: "#FFF", fontWeight: "900", fontSize: 16 },
+  hubBrand: { color: "#FFF", fontSize: 20, fontWeight: "900" },
+  hubBrandSub: { color: "#BFDBFE", fontSize: 12 },
+  backDashPill: { backgroundColor: PALETTE.gold, paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 },
+  backDashText: { color: PALETTE.royalDeep, fontWeight: "800", fontSize: 12 },
+  hubBanner: {
+    marginTop: 14, backgroundColor: PALETTE.royalMid, borderRadius: 20, padding: 14,
+    flexDirection: "row", alignItems: "center", borderWidth: 1.5, borderColor: PALETTE.gold,
+  },
+  hubBannerTitle: { color: "#FFF", fontSize: 19, fontWeight: "900" },
+  hubBannerSub: { color: "#DBEAFE", fontSize: 12, marginTop: 2 },
+  searchBar: {
+    flexDirection: "row", alignItems: "center", backgroundColor: "#FFF", borderRadius: 999,
+    paddingHorizontal: 14, borderWidth: 1, borderColor: PALETTE.border, marginBottom: 12,
+  },
+  stateSelectorBar: {
+    flexDirection: "row", alignItems: "center", backgroundColor: "#DBEAFE", borderRadius: 16,
+    padding: 12, marginBottom: 14, borderWidth: 1, borderColor: "#93C5FD",
+  },
+  stateSelectorTitle: { fontWeight: "800", color: PALETTE.royalDeep, fontSize: 14 },
+  stateSelectorSub: { color: PALETTE.slate, fontSize: 11 },
+  statePill: { backgroundColor: "#FFF", paddingHorizontal: 12, paddingVertical: 7, borderRadius: 999 },
+  statePillText: { fontWeight: "800", color: PALETTE.royalDeep, fontSize: 12 },
+  secHeader: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 10 },
+  secTitle: { fontSize: 17, fontWeight: "800", color: PALETTE.ink },
+  secLink: { fontSize: 13, fontWeight: "700", color: PALETTE.royalBright },
+  twoColGrid: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", marginBottom: 10 },
+  catCard: {
+    width: "48.5%", borderRadius: 16, padding: 12, flexDirection: "row", alignItems: "center",
+    marginBottom: 10, borderWidth: 2,
+  },
+  catTitle: { fontWeight: "800", color: PALETTE.ink, fontSize: 13 },
+  catSub: { color: PALETTE.slate, fontSize: 11, marginTop: 1 },
+  popCard: {
+    width: 110, backgroundColor: "#FFF", borderRadius: 16, padding: 10, marginRight: 10,
+    alignItems: "center", borderWidth: 1, borderColor: PALETTE.border,
+  },
+  emblemCircle: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", marginBottom: 6 },
+  emblemText: { color: "#FFF", fontWeight: "900", fontSize: 11 },
+  popName: { fontWeight: "800", color: PALETTE.ink, fontSize: 12, textAlign: "center" },
+  popAuth: { color: PALETTE.muted, fontSize: 10, marginTop: 2 },
+  examRowCard: {
+    flexDirection: "row", alignItems: "center", backgroundColor: "#FFF", borderRadius: 16,
+    padding: 12, marginBottom: 10, borderWidth: 1, borderColor: PALETTE.border,
+  },
+  emblemCircleSmall: { width: 42, height: 42, borderRadius: 12, alignItems: "center", justifyContent: "center" },
+  emblemTextSmall: { color: "#FFF", fontWeight: "900", fontSize: 11 },
+  examRowTitle: { fontWeight: "800", color: PALETTE.ink, fontSize: 14 },
+  examRowSub: { color: PALETTE.muted, fontSize: 12, marginTop: 2 },
+  // Personalized Home (1000025129.png)
+  homeHeader: {
+    backgroundColor: PALETTE.royalDeep, paddingHorizontal: 16, paddingTop: 12, paddingBottom: 20,
+    borderBottomLeftRadius: 30, borderBottomRightRadius: 30,
+  },
+  homeTopBar: { flexDirection: "row", justifyContent: "space-between", alignItems: "center" },
+  bellBadge: { width: 36, height: 36, borderRadius: 18, backgroundColor: "rgba(255,255,255,0.16)", alignItems: "center", justifyContent: "center", marginRight: 8 },
+  avatarMini: { width: 36, height: 36, borderRadius: 18, backgroundColor: PALETTE.purple, alignItems: "center", justifyContent: "center" },
+  avatarMiniText: { color: "#FFF", fontWeight: "900", fontSize: 14 },
+  greetingSmall: { color: "#BFDBFE", fontSize: 14, marginTop: 10 },
+  greetingName: { color: "#FFF", fontSize: 22, fontWeight: "900" },
+  activeScopePill: {
+    marginTop: 10, flexDirection: "row", justifyContent: "space-between", alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.15)", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 8,
+    borderWidth: 1, borderColor: "rgba(250,204,21,0.6)",
+  },
+  activeScopeText: { color: "#FFF", fontWeight: "700", fontSize: 12, flex: 1 },
+  activeScopeChange: { color: PALETTE.gold, fontWeight: "800", fontSize: 12, marginLeft: 8 },
+  heroCard: {
+    marginTop: 14, backgroundColor: PALETTE.royalBright, borderRadius: 22, padding: 16,
+    flexDirection: "row", alignItems: "center",
+  },
+  heroTitle: { color: "#FFF", fontSize: 17, fontWeight: "900" },
+  heroSub: { color: "#DBEAFE", fontSize: 12, marginTop: 4, marginBottom: 12 },
+  goldCta: { backgroundColor: PALETTE.gold, paddingHorizontal: 16, paddingVertical: 9, borderRadius: 999, alignSelf: "flex-start" },
+  goldCtaText: { color: PALETTE.royalDeep, fontWeight: "900", fontSize: 13 },
+  toolCard: {
+    width: "48.5%", borderRadius: 18, padding: 12, flexDirection: "row", alignItems: "center", marginBottom: 10,
+  },
+  toolTitle: { fontWeight: "800", color: PALETTE.ink, fontSize: 13 },
+  toolSub: { color: PALETTE.slate, fontSize: 11, marginTop: 2 },
+  // Leaderboard Card & Screen (1000025129.png + 1000025130.png)
+  lbCard: {
+    backgroundColor: PALETTE.purple, borderRadius: 22, padding: 14, marginTop: 8, overflow: "hidden",
+  },
+  lbCardTop: { flexDirection: "row", alignItems: "center", marginBottom: 12 },
+  lbCardTitle: { color: "#FFF", fontSize: 18, fontWeight: "900" },
+  lbCardSub: { color: "#EDE9FE", fontSize: 12 },
+  lbViewAllBtn: { backgroundColor: "#FFF", paddingHorizontal: 12, paddingVertical: 6, borderRadius: 999 },
+  lbViewAllText: { color: PALETTE.purpleDeep, fontWeight: "800", fontSize: 12 },
+  lbEmptyBox: { backgroundColor: "rgba(255,255,255,0.14)", borderRadius: 16, padding: 14, alignItems: "center" },
+  lbEmptyTitle: { color: "#FFF", fontWeight: "800", fontSize: 15 },
+  lbEmptySub: { color: "#EDE9FE", fontSize: 12, textAlign: "center", marginVertical: 8 },
+  podiumRow: { flexDirection: "row", alignItems: "flex-end", justifyContent: "space-around", marginTop: 6 },
+  podiumCol: { alignItems: "center", width: "31%" },
+  podiumAvatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: "#FFF", alignItems: "center", justifyContent: "center" },
+  podiumInit: { color: PALETTE.royalDeep, fontWeight: "900", fontSize: 16 },
+  podiumName: { color: "#FFF", fontWeight: "800", fontSize: 12, marginTop: 4 },
+  podiumScore: { color: "#E0E7FF", fontWeight: "800", fontSize: 12, marginBottom: 4 },
+  podiumBar: { width: "100%", borderTopLeftRadius: 12, borderTopRightRadius: 12, alignItems: "center", justifyContent: "center" },
+  podiumRankNum: { color: "#FFF", fontWeight: "900", fontSize: 20 },
+  lbMiniList: { backgroundColor: "#FFF", borderRadius: 16, padding: 10, marginTop: 10 },
+  lbMiniRow: { flexDirection: "row", alignItems: "center", paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#F1F5F9" },
+  rankBadge: { width: 26, height: 26, borderRadius: 13, backgroundColor: "#EDE9FE", alignItems: "center", justifyContent: "center", marginRight: 10 },
+  rankBadgeText: { color: PALETTE.purpleDeep, fontWeight: "800", fontSize: 12 },
+  lbMiniName: { flex: 1, color: PALETTE.ink, fontWeight: "700", fontSize: 14 },
+  lbMiniScore: { color: PALETTE.purple, fontWeight: "900", fontSize: 14 },
+  lbHeroBanner: {
+    backgroundColor: PALETTE.royalMid, padding: 18, flexDirection: "row", alignItems: "center",
+    borderBottomLeftRadius: 28, borderBottomRightRadius: 28,
+  },
+  lbHeroTitle: { color: "#FFF", fontSize: 19, fontWeight: "900" },
+  lbHeroSub: { color: "#DBEAFE", fontSize: 13, marginTop: 3 },
+  filterPillsRow: { flexDirection: "row", justifyContent: "space-around", padding: 14 },
+  filterPill: { paddingHorizontal: 14, paddingVertical: 9, borderRadius: 999, backgroundColor: "#FFF", borderWidth: 1, borderColor: PALETTE.border },
+  filterPillActive: { backgroundColor: PALETTE.purple, borderColor: PALETTE.purple },
+  filterPillText: { fontWeight: "700", color: PALETTE.slate, fontSize: 12 },
+  filterPillTextActive: { color: "#FFF" },
+  tableHeadRow: { flexDirection: "row", paddingBottom: 8, borderBottomWidth: 1, borderBottomColor: PALETTE.border },
+  tableHeadText: { fontWeight: "800", color: PALETTE.muted, fontSize: 12 },
+  myRankSticky: {
+    position: "absolute", left: 14, right: 14, bottom: 14, backgroundColor: PALETTE.purple,
+    borderRadius: 20, padding: 14, flexDirection: "row", alignItems: "center", elevation: 6,
+  },
+  myRankLabel: { color: "#EDE9FE", fontSize: 12, fontWeight: "700" },
+  myRankValue: { color: "#FFF", fontSize: 16, fontWeight: "900" },
+  myRankBtn: { backgroundColor: "#FFF", paddingHorizontal: 12, paddingVertical: 9, borderRadius: 999 },
+  myRankBtnText: { color: PALETTE.purpleDeep, fontWeight: "800", fontSize: 12 },
+  // Common headers & cards
+  subHeader: {
+    backgroundColor: PALETTE.royalDeep, paddingHorizontal: 16, paddingVertical: 14,
+    flexDirection: "row", alignItems: "center", justifyContent: "space-between",
+  },
+  subHeaderBack: { color: "#FFF", fontSize: 22, fontWeight: "800" },
+  subHeaderTitle: { color: "#FFF", fontSize: 17, fontWeight: "900", flex: 1, textAlign: "center" },
+  card: { backgroundColor: "#FFF", borderRadius: 18, padding: 14, marginBottom: 12, borderWidth: 1, borderColor: PALETTE.border },
+  // AI Teacher
+  aiHeroBox: { flexDirection: "row", alignItems: "center", backgroundColor: "#E0ECFF", borderRadius: 18, padding: 14, marginBottom: 10 },
+  aiHeroTitle: { fontSize: 16, fontWeight: "900", color: PALETTE.royalDeep },
+  aiHeroSub: { fontSize: 12, color: PALETTE.slate, marginTop: 2 },
+  promptChip: { backgroundColor: "#FFF", borderRadius: 14, padding: 13, marginBottom: 8, borderWidth: 1, borderColor: PALETTE.border },
+  promptChipText: { color: PALETTE.ink, fontWeight: "700", fontSize: 13 },
+  chatBubble: { borderRadius: 16, padding: 12, marginBottom: 8, maxWidth: "88%" },
+  chatUser: { backgroundColor: PALETTE.royalBright, alignSelf: "flex-end" },
+  chatBot: { backgroundColor: "#FFF", alignSelf: "flex-start", borderWidth: 1, borderColor: PALETTE.border },
+  chatInputBar: {
+    flexDirection: "row", alignItems: "center", backgroundColor: "#FFF",
+    paddingHorizontal: 12, paddingVertical: 8, borderTopWidth: 1, borderTopColor: PALETTE.border, marginBottom: 64,
+  },
+  chatInput: { flex: 1, backgroundColor: "#F1F5F9", borderRadius: 999, paddingHorizontal: 14, paddingVertical: 10, color: PALETTE.ink },
+  chatSendBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: PALETTE.purple, alignItems: "center", justifyContent: "center", marginLeft: 8 },
+  // Diagnostic & Mock
+  diagHero: { backgroundColor: PALETTE.purple, borderRadius: 22, padding: 20, alignItems: "center", marginBottom: 14 },
+  diagHeroTitle: { color: "#FFF", fontSize: 20, fontWeight: "900", marginTop: 8 },
+  diagHeroSub: { color: "#EDE9FE", textAlign: "center", marginVertical: 8, fontSize: 13 },
+  qTitle: { fontWeight: "800", color: PALETTE.ink, fontSize: 15, marginBottom: 10 },
+  optBtn: { borderWidth: 1, borderColor: PALETTE.border, borderRadius: 12, padding: 12, marginBottom: 8, backgroundColor: "#F8FAFC" },
+  optBtnSel: { backgroundColor: PALETTE.purple, borderColor: PALETTE.purple },
+  optText: { color: PALETTE.ink, fontWeight: "600" },
+  // Profile
+  profileArc: { backgroundColor: PALETTE.royalDeep, height: 110, borderBottomLeftRadius: 60, borderBottomRightRadius: 60, alignItems: "flex-end", padding: 16 },
+  profileGear: { padding: 6 },
+  profileAvatarWrap: { alignItems: "center", marginTop: -42, marginBottom: 16 },
+  profileAvatarCircle: {
+    width: 82, height: 82, borderRadius: 41, backgroundColor: PALETTE.purple,
+    borderWidth: 4, borderColor: "#FFF", alignItems: "center", justifyContent: "center",
+  },
+  profileAvatarText: { color: "#FFF", fontSize: 30, fontWeight: "900" },
+  profileName: { fontSize: 20, fontWeight: "900", color: PALETTE.ink, marginTop: 8 },
+  profileSub: { color: PALETTE.muted, fontSize: 12, marginTop: 2 },
+  goldBadge: { backgroundColor: PALETTE.gold, paddingHorizontal: 16, paddingVertical: 6, borderRadius: 999, marginTop: 8 },
+  goldBadgeText: { color: PALETTE.royalDeep, fontWeight: "900", fontSize: 12 },
+  menuRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 13, borderBottomWidth: 1, borderBottomColor: "#F1F5F9" },
+  menuRowText: { fontSize: 15, fontWeight: "700", color: PALETTE.ink },
+  // Result
+  resultRoot: { flex: 1, backgroundColor: PALETTE.royalDeep, alignItems: "center", justifyContent: "center", padding: 20 },
+  resultTitle: { color: PALETTE.gold, fontSize: 32, fontWeight: "900", marginTop: 10 },
+  resultSub: { color: "#DBEAFE", fontSize: 15, marginTop: 4, marginBottom: 20, textAlign: "center" },
+  resultStatsCard: {
+    flexDirection: "row", backgroundColor: "#FFF", borderRadius: 20, paddingVertical: 18,
+    width: "90%", justifyContent: "space-around", marginBottom: 22,
+  },
+  resultStatCol: { alignItems: "center" },
+  resultStatLabel: { color: PALETTE.muted, fontSize: 12, fontWeight: "700" },
+  resultStatVal: { color: PALETTE.ink, fontSize: 22, fontWeight: "900", marginTop: 4 },
+  whiteOutlineBtn: { backgroundColor: "#FFF", borderRadius: 999, paddingVertical: 14, alignItems: "center" },
+  // Bottom Nav
+  bottomNav: {
+    position: "absolute", left: 0, right: 0, bottom: 0, height: 66, backgroundColor: "#FFF",
+    borderTopWidth: 1, borderTopColor: PALETTE.border, flexDirection: "row", alignItems: "center", justifyContent: "space-around",
+  },
+  navItem: { alignItems: "center", justifyContent: "center", flex: 1 },
+  navIcon: { fontSize: 19 },
+  navLabel: { fontSize: 11, color: PALETTE.muted, fontWeight: "700", marginTop: 2 },
+  navLabelActive: { color: PALETTE.royalBright },
+  aiFabWrap: { alignItems: "center", justifyContent: "center", marginTop: -24 },
+  aiFab: {
+    width: 56, height: 56, borderRadius: 28, backgroundColor: PALETTE.purple,
+    alignItems: "center", justifyContent: "center", borderWidth: 4, borderColor: "#FFF", elevation: 5,
+  },
+  aiFabText: { color: "#FFF", fontWeight: "900", fontSize: 16 },
+  // Modals
+  modalBackdrop: { flex: 1, backgroundColor: "rgba(15,23,42,0.55)", justifyContent: "flex-end" },
+  modalSheet: { backgroundColor: "#FFF", borderTopLeftRadius: 26, borderTopRightRadius: 26, padding: 18, maxHeight: "86%" },
+  chipBtn: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 999, backgroundColor: "#F1F5F9", marginRight: 8 },
+  chipBtnActive: { backgroundColor: PALETTE.royalBright },
+  chipText: { fontWeight: "700", color: PALETTE.ink, fontSize: 12 },
+  subjectRow: {
+    flexDirection: "row", alignItems: "center", padding: 11, borderRadius: 12,
+    borderWidth: 1, borderColor: PALETTE.border, marginBottom: 6, backgroundColor: "#F8FAFC",
+  },
+  subjectRowOn: { borderColor: PALETTE.success, backgroundColor: "#F0FDF4" },
 });

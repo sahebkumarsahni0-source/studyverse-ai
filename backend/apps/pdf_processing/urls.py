@@ -2,6 +2,7 @@ from django.urls import path
 from . import views
 
 urlpatterns = [
+    path("student/library/", views.student_scoped_pdf_library, name="pdf-student-library"),
     path("admin/documents/", views.admin_pdf_list, name="pdf-admin-list"),
     path("admin/extracted-questions/", views.admin_pdf_extracted_questions, name="pdf-admin-extracted-questions"),
     path("admin/documents/<uuid:pk>/failed-pages/", views.admin_pdf_failed_pages, name="pdf-admin-failed-pages"),

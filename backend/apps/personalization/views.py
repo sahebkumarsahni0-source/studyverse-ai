@@ -34,10 +34,12 @@ def _serialize_profile(p) -> dict:
         "journey_stage": p.journey_stage,
         "personalization_enabled": p.personalization_enabled,
         "daily_study_minutes": p.daily_study_minutes,
+        "selected_state": p.selected_state,
+        "selected_category": p.selected_category,
         "selected_exam": p.selected_exam,
         "class_or_board": p.class_or_board,
-       "exam_date": p.exam_date.isoformat() if hasattr(p.exam_date, "isoformat") else (p.exam_date or None),
-        "exam_date": p.exam_date.isoformat() if p.exam_date else None,
+        "selected_subjects": p.selected_subjects_json,
+        "exam_date": p.exam_date.isoformat() if hasattr(p.exam_date, "isoformat") else (str(p.exam_date) if p.exam_date else None),
         "estimated_learning_speed": p.estimated_learning_speed,
         "learning_speed_score": str(p.learning_speed_score),
         "actual_accuracy_pct": str(p.actual_accuracy_pct),
@@ -53,12 +55,12 @@ def _serialize_profile(p) -> dict:
 def profile_view(request):
     profile = get_or_create_profile(request.user)
     if request.method == "PATCH":
-        for field in ("selected_exam", "class_or_board", "daily_study_minutes", "personalization_enabled"):
+        for field in ("selected_state", "selected_category", "selected_exam", "class_or_board", "daily_study_minutes", "personalization_enabled"):
             if field in request.data:
                 setattr(profile, field, request.data[field])
         if "exam_date" in request.data:
-            raw_date = request.data["exam_date"]
-            profile.exam_date = parse_date(raw_date) if isinstance(raw_date, str) and raw_date.strip() else (raw_date or None)
+            raw_dt = request.data["exam_date"]
+            profile.exam_date = parse_date(raw_dt) if isinstance(raw_dt, str) and raw_dt.strip() else (raw_dt if raw_dt else None)
         if "selected_subjects" in request.data and isinstance(request.data["selected_subjects"], list):
             profile.selected_subjects_json = request.data["selected_subjects"]
         profile.save()
@@ -69,6 +71,7 @@ def profile_view(request):
             snapshot_json=_serialize_profile(profile),
         )
     return api_response(_serialize_profile(profile))
+
 
 @api_view(["POST"])
 @permission_classes([IsAuthenticated])

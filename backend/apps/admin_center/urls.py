@@ -9,4 +9,6 @@ urlpatterns = [
     path("feature-flags/", views.admin_feature_flags, name="admin-center-feature-flags"),
     path("feature-flags/<uuid:pk>/", views.admin_update_feature_flag, name="admin-center-feature-flag-update"),
     path("audit-logs/", views.admin_audit_logs, name="admin-center-audit-logs"),
+    path("security-threats/", views.admin_security_threats, name="admin-center-security-threats"),
+    path("security-threats/<uuid:pk>/resolve/", views.admin_resolve_security_threat, name="admin-center-security-threat-resolve"),
 ]

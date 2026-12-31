@@ -1,10 +1,16 @@
 """Root URL configuration for STUDYVERSE AI."""
 from django.contrib import admin
+from django.http import HttpResponse
 from django.urls import include, path
 
 from apps.core.views import health_check
 
+def robots_txt(_request):
+    return HttpResponse("User-agent: *\nDisallow: /admin/\nDisallow: /api/\n", content_type="text/plain")
+
+
 urlpatterns = [
+    path("robots.txt", robots_txt, name="robots-txt"),
     path("health/", health_check, name="health-check"),
     path("admin/", admin.site.urls),
     path("api/v1/core/", include("apps.core.urls")),
@@ -30,6 +36,7 @@ urlpatterns = [
     path("api/v1/notifications/", include("apps.notifications.urls")),
     path("api/v1/personalization/", include("apps.personalization.urls")),
     path("api/v1/portals/", include("apps.portals.urls")),
+    path("api/v1/billing/", include("apps.billing.urls")),
     path("api/v1/rewards/", include("apps.rewards.urls")),
     path("api/v1/study-planner/", include("apps.study_planner.urls")),
     path("api/v1/video-learning/", include("apps.video_learning.urls")),
