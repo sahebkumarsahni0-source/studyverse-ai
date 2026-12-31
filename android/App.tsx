@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Modal,
   SafeAreaView,
   ScrollView,
@@ -12,6 +13,57 @@ import {
   View,
 } from "react-native";
 import { mobileApi } from "./src/api/client";
+
+const SV_LOGO = require("./src/assets/studyverse_logo.png");
+const STUDENT_HERO = require("./src/assets/student_hero.png");
+const AI_ROBOT = require("./src/assets/ai_robot.png");
+const GOLD_TROPHY = require("./src/assets/gold_trophy.png");
+const LOGO_SCHOOL_BOARD = require("./src/assets/logos/school_board.png");
+const LOGO_CBSE_CREST = require("./src/assets/logos/cbse_crest.png");
+const LOGO_POLICE_BADGE = require("./src/assets/logos/police_badge.png");
+const LOGO_PSC_SEAL = require("./src/assets/logos/psc_seal.png");
+const LOGO_RAILWAY = require("./src/assets/logos/railway_emblem.png");
+const LOGO_BANKING = require("./src/assets/logos/banking_emblem.png");
+const LOGO_MEDICAL = require("./src/assets/logos/medical_emblem.png");
+const LOGO_ENGINEERING = require("./src/assets/logos/engineering_emblem.png");
+
+function getExamLogoSource(ex: { slug?: string; category?: string; logo_url?: string }): any {
+  if (ex.logo_url && ex.logo_url.startsWith("http")) {
+    return { uri: ex.logo_url };
+  }
+  const s = (ex.slug || "").toLowerCase();
+  const c = (ex.category || "").toLowerCase();
+  if (s.includes("police") || s.includes("capf") || c === "defence" || s.includes("nda") || s.includes("cds") || s.includes("agniveer") || s.includes("afcat")) {
+    return LOGO_POLICE_BADGE;
+  }
+  if (c === "railway" || s.includes("rrb") || s.includes("rpf") || s.includes("railway")) {
+    return LOGO_RAILWAY;
+  }
+  if (c === "banking" || s.includes("ibps") || s.includes("sbi") || s.includes("rbi") || s.includes("nabard") || s.includes("sebi") || s.includes("lic") || s.includes("niacl") || s.includes("gic") || s.includes("irdai")) {
+    return LOGO_BANKING;
+  }
+  if (c === "medical" || s.includes("neet") || s.includes("aiims") || s.includes("jipmer") || s.includes("nursing") || s.includes("ini-cet") || s.includes("paramedical") || s.includes("pharmacy")) {
+    return LOGO_MEDICAL;
+  }
+  if (s.includes("jee") || s.includes("bitsat") || s.includes("viteee") || s.includes("srmjeee") || s.includes("comedk") || s.includes("wbjee") || s.includes("mht-cet") || s.includes("kcet") || s.includes("keam") || s.includes("gujcet") || s.includes("ojee") || s.includes("uptac") || s.includes("nata") || s.includes("gate") || s.includes("jam")) {
+    return LOGO_ENGINEERING;
+  }
+  if (c === "upsc-ssc" || c === "state-exams" || s.includes("psc") || s.includes("ssc") || s.includes("upsc")) {
+    return LOGO_PSC_SEAL;
+  }
+  if (s.includes("cbse") || s.includes("icse") || c === "teaching" || c === "college-entrance" || s.includes("ctet") || s.includes("cuet") || s.includes("ugc") || s.includes("csir") || s.includes("cat") || s.includes("clat")) {
+    return LOGO_CBSE_CREST;
+  }
+  return LOGO_SCHOOL_BOARD;
+}
+
+function getTimeGreeting(): string {
+  const hr = new Date().getHours();
+  if (hr >= 5 && hr < 12) return "Good Morning,";
+  if (hr >= 12 && hr < 17) return "Good Afternoon,";
+  if (hr >= 17 && hr < 21) return "Good Evening,";
+  return "Good Night,";
+}
 
 type Screen =
   | "splash"
@@ -62,18 +114,19 @@ type CatalogExam = {
   popular: boolean;
   has_classes: boolean;
   classes: string[];
+  logo_url?: string;
   note?: string;
 };
 
 const PALETTE = {
-  royalDeep: "#0B2472",
-  royalMid: "#1236A3",
-  royalBright: "#1E4ED8",
-  purple: "#7C3AED",
-  purpleDeep: "#5B21B6",
-  gold: "#FACC15",
-  goldDark: "#CA8A04",
-  bg: "#F4F7FC",
+  royalDeep: "#071F6E",
+  royalMid: "#0E33B5",
+  royalBright: "#1D4ED8",
+  purple: "#6D28D9",
+  purpleDeep: "#4C1D95",
+  gold: "#FFD000",
+  goldDark: "#EAB308",
+  bg: "#EEF3FF",
   white: "#FFFFFF",
   ink: "#0F172A",
   slate: "#475569",
@@ -87,20 +140,21 @@ const QUICK_TOOLS: Array<{
   id: Screen;
   title: string;
   sub: string;
-  icon: string;
+  badge: string;
   bg: string;
   accent: string;
+  img?: any;
 }> = [
-  { id: "ai", title: "AI Teacher", sub: "Ask Anything", icon: "🤖", bg: "#E0ECFF", accent: "#1D4ED8" },
-  { id: "practice", title: "Mock Test", sub: "Take Test", icon: "📋", bg: "#DCFCE7", accent: "#15803D" },
-  { id: "planner", title: "Study Planner", sub: "Plan Your Study", icon: "📅", bg: "#FEF3C7", accent: "#B45309" },
-  { id: "diagnostic", title: "Diagnostic Test", sub: "Check Your Level", icon: "📊", bg: "#F3E8FF", accent: "#7C3AED" },
-  { id: "notes", title: "My Notes", sub: "Save Notes", icon: "📝", bg: "#D1FAE5", accent: "#047857" },
-  { id: "performance", title: "Performance", sub: "Track Progress", icon: "🏆", bg: "#DBEAFE", accent: "#1E40AF" },
-  { id: "pdfs", title: "Class PDFs", sub: "Scoped Notes", icon: "📄", bg: "#FCE7F3", accent: "#BE185D" },
-  { id: "leaderboard", title: "Leaderboard", sub: "Live Top Ranks", icon: "🥇", bg: "#EDE9FE", accent: "#6D28D9" },
-  { id: "coach", title: "Topper Coach", sub: "AI Study Coach", icon: "🎯", bg: "#FFEDD5", accent: "#C2410C" },
-  { id: "refer", title: "Refer & Earn", sub: "Invite Friends", icon: "🎁", bg: "#E0F2FE", accent: "#0369A1" },
+  { id: "ai", title: "AI Teacher", sub: "Ask Anything", badge: "AI", bg: "#DBEAFE", accent: "#1D4ED8", img: AI_ROBOT },
+  { id: "practice", title: "Mock Test", sub: "Take Test", badge: "MT", bg: "#D1FAE5", accent: "#047857" },
+  { id: "planner", title: "Study Planner", sub: "Plan Your Study", badge: "SP", bg: "#FEF3C7", accent: "#B45309" },
+  { id: "diagnostic", title: "Diagnostic Test", sub: "Check Your Level", badge: "DT", bg: "#EDE9FE", accent: "#6D28D9" },
+  { id: "notes", title: "My Notes", sub: "Save Notes", badge: "MN", bg: "#CCFBF1", accent: "#0F766E" },
+  { id: "performance", title: "Performance", sub: "Track Progress", badge: "PR", bg: "#DBEAFE", accent: "#1E40AF", img: GOLD_TROPHY },
+  { id: "pdfs", title: "Class PDFs", sub: "Scoped Notes", badge: "PDF", bg: "#FCE7F3", accent: "#BE185D" },
+  { id: "leaderboard", title: "Leaderboard", sub: "Live Top Ranks", badge: "#1", bg: "#E0E7FF", accent: "#4338CA", img: GOLD_TROPHY },
+  { id: "coach", title: "Topper Coach", sub: "AI Study Coach", badge: "TC", bg: "#FFEDD5", accent: "#C2410C" },
+  { id: "refer", title: "Refer & Earn", sub: "Invite Friends", badge: "RE", bg: "#E0F2FE", accent: "#0369A1" },
 ];
 
 export default function App() {
@@ -527,11 +581,11 @@ export default function App() {
   const renderBottomNav = () => (
     <View style={styles.bottomNav}>
       {[
-        { key: "home" as Screen, label: "Home", icon: "🏠" },
-        { key: "pdfs" as Screen, label: "Learn", icon: "📖" },
-        { key: "ai" as Screen, label: "AI", icon: "🎓", fab: true },
-        { key: "practice" as Screen, label: "Practice", icon: "📊" },
-        { key: "profile" as Screen, label: "Profile", icon: "👤" },
+        { key: "home" as Screen, label: "Home", icon: "H" },
+        { key: "pdfs" as Screen, label: "Learn", icon: "L" },
+        { key: "ai" as Screen, label: "AI", icon: "AI", fab: true },
+        { key: "practice" as Screen, label: "Practice", icon: "P" },
+        { key: "profile" as Screen, label: "Profile", icon: "U" },
       ].map((item) => {
         const active = screen === item.key || (item.key === "home" && screen === "exam_hub");
         if (item.fab) {
@@ -545,7 +599,7 @@ export default function App() {
         }
         return (
           <TouchableOpacity key={item.key} style={styles.navItem} onPress={() => setScreen(item.key)}>
-            <Text style={styles.navIcon}>{item.icon}</Text>
+            <View style={[styles.navIconPill, active && styles.navIconPillActive]}><Text style={[styles.navIconText, active && { color: "#FFF" }]}>{item.icon}</Text></View>
             <Text style={[styles.navLabel, active && styles.navLabelActive]}>{item.label}</Text>
           </TouchableOpacity>
         );
@@ -559,10 +613,7 @@ export default function App() {
       <SafeAreaView style={styles.splashRoot}>
         <StatusBar barStyle="light-content" backgroundColor={PALETTE.royalDeep} />
         <View style={styles.splashCenter}>
-          <View style={styles.splashLogoBox}>
-            <Text style={styles.splashCap}>🎓</Text>
-            <Text style={styles.splashSV}>SV</Text>
-          </View>
+          <Image source={SV_LOGO} style={styles.splashLogoImg} resizeMode="contain" />
           <Text style={styles.splashTitle}>
             StudyVerse <Text style={{ color: PALETTE.gold }}>AI</Text>
           </Text>
@@ -583,10 +634,7 @@ export default function App() {
       <SafeAreaView style={styles.authRoot}>
         <StatusBar barStyle="dark-content" backgroundColor={PALETTE.white} />
         <ScrollView contentContainerStyle={styles.authScroll} keyboardShouldPersistTaps="handled">
-          <View style={styles.authLogoTile}>
-            <Text style={{ fontSize: 22 }}>🎓</Text>
-            <Text style={styles.authLogoSV}>SV</Text>
-          </View>
+          <Image source={SV_LOGO} style={styles.authLogoImg} resizeMode="contain" />
           <Text style={styles.authHeading}>StudyVerse AI</Text>
           <Text style={styles.authSub}>Your All India Exam Partner</Text>
 
@@ -711,9 +759,7 @@ export default function App() {
       <View style={styles.hubHeader}>
         <View style={styles.hubTopRow}>
           <View style={styles.hubLogoRow}>
-            <View style={styles.miniSvBox}>
-              <Text style={styles.miniSvText}>SV</Text>
-            </View>
+            <Image source={SV_LOGO} style={styles.miniLogoImg} resizeMode="contain" />
             <View>
               <Text style={styles.hubBrand}>
                 StudyVerse <Text style={{ color: PALETTE.gold }}>AI</Text>
@@ -816,9 +862,7 @@ export default function App() {
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 14 }}>
           {popularExams.map((ex) => (
             <TouchableOpacity key={ex.slug} style={styles.popCard} onPress={() => openExamSetup(ex)}>
-              <View style={[styles.emblemCircle, { backgroundColor: ex.accent }]}>
-                <Text style={styles.emblemText}>{ex.badge}</Text>
-              </View>
+              <Image source={getExamLogoSource(ex)} style={styles.emblemImgLarge} resizeMode="contain" />
               <Text style={styles.popName} numberOfLines={2}>{ex.name}</Text>
               <Text style={styles.popAuth} numberOfLines={1}>{ex.authority}</Text>
             </TouchableOpacity>
@@ -836,9 +880,7 @@ export default function App() {
         ) : (
           catalogExams.slice(0, 40).map((ex) => (
             <TouchableOpacity key={ex.slug} style={styles.examRowCard} onPress={() => openExamSetup(ex)}>
-              <View style={[styles.emblemCircleSmall, { backgroundColor: ex.accent }]}>
-                <Text style={styles.emblemTextSmall}>{ex.badge}</Text>
-              </View>
+              <Image source={getExamLogoSource(ex)} style={styles.emblemImgSmall} resizeMode="contain" />
               <View style={{ flex: 1, marginLeft: 12 }}>
                 <Text style={styles.examRowTitle}>{ex.name}</Text>
                 <Text style={styles.examRowSub}>
@@ -875,8 +917,8 @@ export default function App() {
             </View>
           </View>
 
-          <Text style={styles.greetingSmall}>Good Morning,</Text>
-          <Text style={styles.greetingName}>{displayName} 👋</Text>
+          <Text style={styles.greetingSmall}>{getTimeGreeting()}</Text>
+          <Text style={styles.greetingName}>{displayName}</Text>
 
           {/* Active State + Exam + Class Pill Right at Top */}
           <TouchableOpacity style={styles.activeScopePill} onPress={() => setScreen("exam_hub")}>
@@ -894,7 +936,7 @@ export default function App() {
                 <Text style={styles.goldCtaText}>Start Learning →</Text>
               </TouchableOpacity>
             </View>
-            <Text style={{ fontSize: 54, marginLeft: 8 }}>🧑‍🎓</Text>
+            <Image source={STUDENT_HERO} style={styles.heroMascotImg} resizeMode="cover" />
           </View>
         </View>
 
@@ -919,7 +961,13 @@ export default function App() {
                 style={[styles.toolCard, { backgroundColor: tool.bg }]}
                 onPress={() => setScreen(tool.id)}
               >
-                <Text style={{ fontSize: 26, marginRight: 10 }}>{tool.icon}</Text>
+                {tool.img ? (
+                  <Image source={tool.img} style={styles.toolIconImg} resizeMode="cover" />
+                ) : (
+                  <View style={[styles.toolBadgeBox, { backgroundColor: tool.accent }]}>
+                    <Text style={styles.toolBadgeText}>{tool.badge}</Text>
+                  </View>
+                )}
                 <View style={{ flex: 1 }}>
                   <Text style={styles.toolTitle}>{tool.title}</Text>
                   <Text style={styles.toolSub}>{tool.sub}</Text>
@@ -932,7 +980,7 @@ export default function App() {
           <View style={styles.lbCard}>
             <View style={styles.lbCardTop}>
               <View style={{ flexDirection: "row", alignItems: "center", flex: 1 }}>
-                <Text style={{ fontSize: 26, marginRight: 10 }}>🏆</Text>
+                <Image source={GOLD_TROPHY} style={styles.lbMiniTrophyImg} resizeMode="cover" />
                 <View>
                   <Text style={styles.lbCardTitle}>Leaderboard</Text>
                   <Text style={styles.lbCardSub}>Top Performers in Mock Test</Text>
@@ -1031,7 +1079,7 @@ export default function App() {
           <TouchableOpacity onPress={() => setScreen("home")}>
             <Text style={styles.subHeaderBack}>←</Text>
           </TouchableOpacity>
-          <Text style={styles.subHeaderTitle}>🏆 Leaderboard</Text>
+          <Text style={styles.subHeaderTitle}>Leaderboard</Text>
           <TouchableOpacity onPress={() => setScreen("home")}>
             <Text style={{ fontSize: 18 }}>🏠</Text>
           </TouchableOpacity>
@@ -1039,7 +1087,7 @@ export default function App() {
 
         <ScrollView contentContainerStyle={{ paddingBottom: 110 }}>
           <View style={styles.lbHeroBanner}>
-            <Text style={{ fontSize: 48 }}>🏆</Text>
+            <Image source={GOLD_TROPHY} style={styles.lbHeroTrophyImg} resizeMode="cover" />
             <View style={{ flex: 1, marginLeft: 14 }}>
               <Text style={styles.lbHeroTitle}>Top Performers in Mock Test</Text>
               <Text style={styles.lbHeroSub}>Keep Learning, Keep Winning!</Text>
@@ -1157,19 +1205,22 @@ export default function App() {
     <View style={{ flex: 1 }}>
       <View style={styles.subHeader}>
         <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
-        <Text style={styles.subHeaderTitle}>🤖 AI Teacher</Text>
+        <Text style={styles.subHeaderTitle}>AI Teacher</Text>
         <TouchableOpacity onPress={() => setAiLang(aiLang === "hi" ? "en" : "hi")}>
           <Text style={{ color: PALETTE.gold, fontWeight: "800" }}>{aiLang.toUpperCase()}</Text>
         </TouchableOpacity>
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 90 }}>
         <View style={styles.aiHeroBox}>
-          <Text style={{ fontSize: 40 }}>🤖</Text>
-          <View style={{ flex: 1, marginLeft: 12 }}>
-            <Text style={styles.aiHeroTitle}>Hello {displayName}! 👋</Text>
-            <Text style={styles.aiHeroSub}>
-              Locked Syllabus: {activeScopeSummary || "Select Exam from Home"}
-            </Text>
+          <Image source={AI_ROBOT} style={styles.aiRobotHeroImg} resizeMode="cover" />
+          <View style={{ flex: 1, marginLeft: 14 }}>
+            <Text style={styles.aiHeroTitle}>Hello {displayName}!</Text>
+            <Text style={styles.aiHeroSub}>What would you like to learn today?</Text>
+            <View style={styles.aiScopeChip}>
+              <Text style={styles.aiScopeChipText} numberOfLines={1}>
+                {activeScopeSummary || "Select Exam from Home"}
+              </Text>
+            </View>
           </View>
         </View>
 
@@ -1182,7 +1233,7 @@ export default function App() {
               "Give 5 AI-Generated Practice questions (Not Official PYQ)",
             ].map((prompt) => (
               <TouchableOpacity key={prompt} style={styles.promptChip} onPress={() => handleSendAI(prompt)}>
-                <Text style={styles.promptChipText}>✨  {prompt}</Text>
+                <Text style={styles.promptChipText}>{prompt}</Text>
               </TouchableOpacity>
             ))}
           </View>
@@ -1470,7 +1521,7 @@ export default function App() {
   // ── SCREEN 10: TROPHY RESULT SCREEN ────────────────────────────────────────
   const renderResult = () => (
     <SafeAreaView style={styles.resultRoot}>
-      <Text style={{ fontSize: 72 }}>🏆</Text>
+      <Image source={GOLD_TROPHY} style={styles.resultTrophyImg} resizeMode="cover" />
       <Text style={styles.resultTitle}>Excellent!</Text>
       <Text style={styles.resultSub}>You have completed {mockResult?.title || "the test"}</Text>
 
@@ -1742,6 +1793,22 @@ const styles = StyleSheet.create({
   // Splash
   splashRoot: { flex: 1, backgroundColor: PALETTE.royalDeep, justifyContent: "space-between" },
   splashCenter: { flex: 1, alignItems: "center", justifyContent: "center" },
+  splashLogoImg: { width: 170, height: 170, borderRadius: 34 },
+  heroMascotImg: { width: 108, height: 120, borderRadius: 20, marginLeft: 8, borderWidth: 2, borderColor: "rgba(255,208,0,0.65)" },
+  toolIconImg: { width: 42, height: 42, borderRadius: 12, marginRight: 10 },
+  toolBadgeBox: { width: 40, height: 40, borderRadius: 12, alignItems: "center", justifyContent: "center", marginRight: 10 },
+  toolBadgeText: { color: "#FFF", fontWeight: "900", fontSize: 12 },
+  aiRobotHeroImg: { width: 88, height: 88, borderRadius: 22, borderWidth: 2, borderColor: "#FFFFFF" },
+  aiScopeChip: { backgroundColor: "#1D4ED8", borderRadius: 999, paddingHorizontal: 10, paddingVertical: 4, marginTop: 6, alignSelf: "flex-start" },
+  aiScopeChipText: { color: "#FFF", fontSize: 11, fontWeight: "800" },
+  lbMiniTrophyImg: { width: 42, height: 42, borderRadius: 12, marginRight: 10 },
+  lbHeroTrophyImg: { width: 76, height: 76, borderRadius: 20, borderWidth: 2, borderColor: "#FFD000" },
+  resultTrophyImg: { width: 132, height: 132, borderRadius: 28, borderWidth: 3, borderColor: "#FFD000" },
+  navIconPill: { width: 28, height: 28, borderRadius: 10, backgroundColor: "#E2E8F0", alignItems: "center", justifyContent: "center" },
+  navIconPillActive: { backgroundColor: "#1D4ED8" },
+  navIconText: { fontSize: 12, fontWeight: "900", color: "#334155" },
+  authLogoImg: { width: 96, height: 96, borderRadius: 22, marginTop: 12 },
+  miniLogoImg: { width: 44, height: 44, borderRadius: 10, marginRight: 10 },
   splashLogoBox: {
     width: 112, height: 112, borderRadius: 28, backgroundColor: PALETTE.royalMid,
     borderWidth: 3, borderColor: PALETTE.gold, alignItems: "center", justifyContent: "center",
@@ -1758,7 +1825,7 @@ const styles = StyleSheet.create({
   splashBottomSub: { fontSize: 13, color: PALETTE.muted, marginTop: 4 },
   // Auth
   authRoot: { flex: 1, backgroundColor: "#FFF" },
-  authScroll: { padding: 24, alignItems: "center" },
+  authScroll: { padding: 24, paddingBottom: 56, alignItems: "center" },
   authLogoTile: {
     width: 78, height: 78, borderRadius: 22, backgroundColor: PALETTE.royalDeep,
     borderWidth: 2, borderColor: PALETTE.gold, alignItems: "center", justifyContent: "center", marginTop: 16,
@@ -1846,6 +1913,8 @@ const styles = StyleSheet.create({
     width: 110, backgroundColor: "#FFF", borderRadius: 16, padding: 10, marginRight: 10,
     alignItems: "center", borderWidth: 1, borderColor: PALETTE.border,
   },
+  emblemImgLarge: { width: 52, height: 52, borderRadius: 26, marginBottom: 6, backgroundColor: "#FFF", borderWidth: 1, borderColor: "#E2E8F0" },
+  emblemImgSmall: { width: 48, height: 48, borderRadius: 24, backgroundColor: "#FFF", borderWidth: 1, borderColor: "#E2E8F0" },
   emblemCircle: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", marginBottom: 6 },
   emblemText: { color: "#FFF", fontWeight: "900", fontSize: 11 },
   popName: { fontWeight: "800", color: PALETTE.ink, fontSize: 12, textAlign: "center" },
@@ -1886,6 +1955,7 @@ const styles = StyleSheet.create({
   goldCtaText: { color: PALETTE.royalDeep, fontWeight: "900", fontSize: 13 },
   toolCard: {
     width: "48.5%", borderRadius: 18, padding: 12, flexDirection: "row", alignItems: "center", marginBottom: 10,
+    borderWidth: 1, borderColor: "rgba(15,23,42,0.06)", elevation: 2,
   },
   toolTitle: { fontWeight: "800", color: PALETTE.ink, fontSize: 13 },
   toolSub: { color: PALETTE.slate, fontSize: 11, marginTop: 2 },

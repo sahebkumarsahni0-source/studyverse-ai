@@ -118,6 +118,7 @@ def _e(
         "popular": popular,
         "has_classes": has_classes,
         "classes": SCHOOL_CLASSES if has_classes else [],
+        "logo_url": "",
         "note": note,
     }
 
