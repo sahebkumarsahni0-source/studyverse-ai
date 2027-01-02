@@ -1219,7 +1219,7 @@ export const AdminControlCenter: React.FC = () => {
                   <strong>All-India 12-Language &amp; Student-Gap Upgrade Control Hub</strong>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <button className="sv-btn sv-btn-sm sv-btn-primary" disabled={seedingCatalog} onClick={() => void seedFullAllIndiaCatalog()}>
-                      {seedingCatalog ? "Seeding All-India Catalog..." : "1-Click Seed Classes 1–12, Exams & 42 Official Govt PDFs"}
+                      {seedingCatalog ? "Seeding All-India Catalog..." : "1-Click Seed Classes 1–12, Exams & 62+ Official Govt PDFs"}
                     </button>
                     <button className="sv-btn sv-btn-sm" onClick={() => void loadAllIndiaSummary()}>Refresh Live Metrics</button>
                   </div>

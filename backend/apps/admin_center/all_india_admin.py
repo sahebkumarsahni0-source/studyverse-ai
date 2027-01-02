@@ -287,10 +287,17 @@ def admin_important_questions(request):
 @api_view(["POST"])
 @permission_classes([IsAdminUser])
 def admin_seed_all_india_catalog(_request):
-    """1-Click idempotent seeder for Classes 1-12, Boards, 21+ Exams, Subjects & Topics."""
+    """1-Click idempotent seeder for Classes 1-12, Boards, 21+ Exams, Subjects, Topics & 62+ Official Govt PDFs."""
     from .catalog_seeder import seed_all_india_catalog
-    result = seed_all_india_catalog()
-    return api_response(result)
+    try:
+        result = seed_all_india_catalog()
+        return api_response(result)
+    except Exception as exc:
+        return api_response(
+            success=False,
+            error={"code": "SEED_ERROR", "message": f"Catalog seed error: {type(exc).__name__}: {exc}"},
+            status=500,
+        )
 
 
 import mimetypes
