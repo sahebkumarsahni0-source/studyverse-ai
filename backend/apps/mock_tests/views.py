@@ -219,3 +219,155 @@ def submit_attempt_view(request, attempt_id):
             "percentage": str(result.percentage),
         }
     )
+
+
+@api_view(["POST"])
+@permission_classes([IsAuthenticated])
+def admin_bulk_import_mcqs(request):
+    """Admin-only Bulk JSON/CSV MCQ Importer (GitHub/Open-Source Question Banks -> PostgreSQL at ₹0 API cost)."""
+    import csv
+    import io
+    from decimal import Decimal
+    from django.utils.text import slugify
+    from apps.accounts.models import UserRole
+    from apps.exams.models import BoardAuthority, Chapter, Exam, ExamCategory, ExamConfigVersion, ExamStage, Subject, Topic
+    from apps.question_bank.models import Question, SourceType, VerificationStatus
+    from .models import MockTestQuestion, MockTestTemplate, MockTestVersion
+
+    is_admin = request.user.is_staff or request.user.is_superuser or UserRole.objects.filter(
+        user=request.user, role__in=("super_admin", "admin")
+    ).exists()
+    if not is_admin:
+        return api_response(success=False, error={"code": "FORBIDDEN", "message": "Admin access required."}, status=403)
+
+    exam_slug = slugify(str(request.data.get("exam_slug") or "general-practice")) or "general-practice"
+    exam_name = str(request.data.get("exam_name") or exam_slug.replace("-", " ").title())[:120]
+    subject_name = str(request.data.get("subject_name") or "General Studies").strip()[:120]
+    topic_name = str(request.data.get("topic_name") or "Imported Practice Set").strip()[:120]
+    publish_mock_title = str(request.data.get("publish_mock_title") or "").strip()[:160]
+    mark_verified = bool(request.data.get("mark_verified", False))
+
+    raw_items = request.data.get("questions")
+    csv_text = request.data.get("csv_text")
+    parsed_rows = []
+    if isinstance(raw_items, list):
+        parsed_rows = raw_items
+    elif isinstance(csv_text, str) and csv_text.strip():
+        reader = csv.DictReader(io.StringIO(csv_text.strip()))
+        for row in reader:
+            parsed_rows.append(
+                {
+                    "prompt": row.get("prompt") or row.get("question") or "",
+                    "prompt_hi": row.get("prompt_hi") or "",
+                    "options": [
+                        {"key": "A", "text": (row.get("option_a") or row.get("A") or "").strip()},
+                        {"key": "B", "text": (row.get("option_b") or row.get("B") or "").strip()},
+                        {"key": "C", "text": (row.get("option_c") or row.get("C") or "").strip()},
+                        {"key": "D", "text": (row.get("option_d") or row.get("D") or "").strip()},
+                    ],
+                    "correct": (row.get("correct") or row.get("answer") or "A").strip().upper()[:1],
+                    "explanation": (row.get("explanation") or "").strip(),
+                    "difficulty": (row.get("difficulty") or "medium").strip().lower(),
+                }
+            )
+
+    if not parsed_rows:
+        return api_response(
+            success=False,
+            error={"code": "EMPTY_IMPORT", "message": "Provide a non-empty 'questions' JSON list or 'csv_text'."},
+            status=400,
+        )
+
+    cat, _ = ExamCategory.objects.get_or_create(slug="state-exams", defaults={"name": "State & Central Exams"})
+    authority, _ = BoardAuthority.objects.get_or_create(code="SVBANK", defaults={"name": "StudyVerse Question Bank"})
+    exam, _ = Exam.objects.get_or_create(slug=exam_slug, defaults={"name": exam_name, "category": cat, "authority": authority})
+    cfg, _ = ExamConfigVersion.objects.get_or_create(exam=exam, version_number=1)
+    stage, _ = ExamStage.objects.get_or_create(version=cfg, name="Main Stage")
+    subject, _ = Subject.objects.get_or_create(stage=stage, name=subject_name)
+    chapter, _ = Chapter.objects.get_or_create(subject=subject, name=f"{subject_name} Core")
+    topic, _ = Topic.objects.get_or_create(chapter=chapter, name=topic_name)
+
+    existing_prompts = set(
+        p.strip().lower() for p in Question.objects.filter(topic=topic).values_list("prompt_text", flat=True)
+    )
+    created_questions = []
+    skipped_duplicates = 0
+
+    for item in parsed_rows[:500]:
+        prompt_text = str(item.get("prompt") or item.get("prompt_text") or "").strip()
+        if not prompt_text:
+            continue
+        if prompt_text.lower() in existing_prompts:
+            skipped_duplicates += 1
+            continue
+        opts = item.get("options") or []
+        clean_opts = [
+            {"key": str(o.get("key") or chr(65 + idx)).upper()[:1], "text": str(o.get("text") or "").strip()}
+            for idx, o in enumerate(opts)
+            if str(o.get("text") or "").strip()
+        ]
+        if len(clean_opts) < 2:
+            continue
+        correct_key = str(item.get("correct") or item.get("correct_option_key") or "A").strip().upper()[:1]
+        diff = str(item.get("difficulty") or "medium").lower()
+        if diff not in ("easy", "medium", "hard"):
+            diff = "medium"
+
+        q = Question.objects.create(
+            topic=topic,
+            source_type=SourceType.OFFICIAL_QUESTION_BANK if mark_verified else SourceType.UNVERIFIED_IMPORTED,
+            verification_status=VerificationStatus.PUBLISHED if mark_verified else VerificationStatus.PENDING_REVIEW,
+            difficulty=diff,
+            prompt_text=prompt_text,
+            prompt_text_hi=str(item.get("prompt_hi") or "").strip(),
+            options_json=clean_opts,
+            correct_option_key=correct_key,
+            explanation=str(item.get("explanation") or "").strip(),
+        )
+        existing_prompts.add(prompt_text.lower())
+        created_questions.append(q)
+
+    published_mock_id = None
+    if publish_mock_title and created_questions:
+        tpl = MockTestTemplate.objects.create(
+            exam=exam,
+            title=publish_mock_title,
+            test_mode="chapter",
+            duration_minutes=max(10, len(created_questions) * 2),
+            marks_per_correct=Decimal("1.00"),
+            negative_marks=Decimal("0.25"),
+            is_published=True,
+        )
+        frozen = []
+        for idx, q in enumerate(created_questions, start=1):
+            MockTestQuestion.objects.create(template=tpl, question=q, order=idx)
+            frozen.append(
+                {
+                    "id": str(q.id),
+                    "prompt_text": q.prompt_text,
+                    "options": q.options_json,
+                    "correct_option_key": q.correct_option_key,
+                    "explanation": q.explanation,
+                }
+            )
+        MockTestVersion.objects.create(
+            template=tpl,
+            version_number=1,
+            frozen_questions_json=frozen,
+            marks_per_correct=tpl.marks_per_correct,
+            negative_marks=tpl.negative_marks,
+            duration_minutes=tpl.duration_minutes,
+        )
+        published_mock_id = str(tpl.id)
+
+    return api_response(
+        {
+            "exam_slug": exam.slug,
+            "subject": subject.name,
+            "topic": topic.name,
+            "imported_count": len(created_questions),
+            "skipped_duplicates": skipped_duplicates,
+            "published_mock_test_id": published_mock_id,
+        },
+        status=201,
+    )

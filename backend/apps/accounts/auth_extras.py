@@ -10,6 +10,7 @@ from django.contrib.auth import login
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny
 
+from apps.accounts.authentication import issue_auth_token
 from apps.accounts.models import User, UserRole
 from apps.core.responses import api_response
 
@@ -112,6 +113,7 @@ def phone_instant_device_login(request):
             "full_name": user.full_name,
             "roles": list(UserRole.objects.filter(user=user).values_list("role", flat=True)),
             "otp_saved": True,
+            "auth_token": issue_auth_token(user),
         }
     )
 
@@ -169,6 +171,7 @@ def google_oauth_login(request):
                 "email": user.email,
                 "full_name": user.full_name,
                 "roles": list(UserRole.objects.filter(user=user).values_list("role", flat=True)),
+                "auth_token": issue_auth_token(user),
             }
         )
     except Exception:

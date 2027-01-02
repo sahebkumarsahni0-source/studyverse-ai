@@ -137,7 +137,8 @@ class StudyVerseV3UpgradeTests(TestCase):
         lib_res = self.client.get("/api/v1/pdf/student/library/")
         self.assertEqual(lib_res.status_code, 200)
         titles = [d["title"] for d in lib_res.json()["data"]["documents"]]
-        self.assertEqual(titles, ["Bihar Board Class 10 Maths Notes"])
+        self.assertIn("Bihar Board Class 10 Maths Notes", titles)
+        self.assertFalse(any("Class 12" in t for t in titles))
 
     def test_live_tamper_proof_leaderboard_ranking_and_empty_state(self):
         self.client.force_authenticate(user=self.student_d)

@@ -91,3 +91,21 @@ class TeachingAttempt(TimeStampedUUIDModel):
     learning_outcome = models.CharField(max_length=32, default="in_progress")
     explanation_text = models.TextField(blank=True, default="")
     mastery_delta_note = models.CharField(max_length=255, blank=True, default="")
+
+
+class CachedAIAnswer(TimeStampedUUIDModel):
+    """Smart DB Answer Cache: serves repeat student questions at ₹0 API cost with strict exam/class scoping."""
+    cache_key = models.CharField(max_length=64, unique=True, db_index=True)
+    scope_label = models.CharField(max_length=180, blank=True, default="", db_index=True)
+    language = models.CharField(max_length=16, default="hi")
+    normalized_question = models.TextField()
+    answer_text = models.TextField()
+    model_name = models.CharField(max_length=128, blank=True, default="db-answer-cache")
+    hit_count = models.PositiveIntegerField(default=0)
+    estimated_saved_inr = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+
+    class Meta:
+        ordering = ["-hit_count", "-updated_at"]
+
+    def __str__(self) -> str:
+        return f"[{self.scope_label}] {self.normalized_question[:50]} (hits={self.hit_count})"

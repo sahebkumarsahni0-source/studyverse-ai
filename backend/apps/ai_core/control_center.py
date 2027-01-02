@@ -1,6 +1,8 @@
 """10-Point Admin Panel AI API Control Center (Multi-Provider ON/OFF, Encrypted Keys, Usage, Cost, Health, Error Logs & Safe DB Fallback)."""
 from __future__ import annotations
 
+from rest_framework.permissions import IsAuthenticated
+
 import time
 from datetime import timedelta
 from django.db.models import Sum
@@ -169,5 +171,35 @@ def admin_ai_health_check(request, slug: str):
             "enabled": quota.is_enabled if quota else True,
             "latency_ms": latency_ms,
             "db_fallback_ready": True,
+        }
+    )
+
+
+@api_view(["GET"])
+@permission_classes([IsAuthenticated])
+def admin_cost_savings_view(request):
+    """Admin dashboard metrics for Smart DB Answer Cache savings."""
+    from apps.accounts.models import UserRole
+    from apps.ai_teacher.models import CachedAIAnswer
+    from django.db.models import Sum
+
+    is_admin = request.user.is_staff or request.user.is_superuser or UserRole.objects.filter(
+        user=request.user, role__in=("super_admin", "admin")
+    ).exists()
+    if not is_admin:
+        return api_response(None, success=False, error_code="FORBIDDEN", error_message="Admin access required.", status_code=403)
+
+    agg = CachedAIAnswer.objects.aggregate(total_hits=Sum("hit_count"), total_saved=Sum("estimated_saved_inr"))
+    top = list(
+        CachedAIAnswer.objects.order_by("-hit_count")[:15].values(
+            "scope_label", "normalized_question", "hit_count", "estimated_saved_inr", "language"
+        )
+    )
+    return api_response(
+        {
+            "total_cached_answers": CachedAIAnswer.objects.count(),
+            "total_cache_hits": int(agg["total_hits"] or 0),
+            "estimated_inr_saved": str(agg["total_saved"] or "0.00"),
+            "top_cached_questions": top,
         }
     )
