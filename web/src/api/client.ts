@@ -1,5 +1,5 @@
 /** Typed API client for all STUDYVERSE AI backend modules (uses Vite /api proxy by default for same-origin cookies). */
-const API_BASE = (import.meta as { env?: Record<string, string> }).env?.VITE_API_BASE_URL || "https://studyverse-ai-1ynw.onrender.com";
+const API_BASE = (import.meta as { env?: Record<string, string> }).env?.VITE_API_BASE_URL || "";
 
 export interface AuthUser {
   id: string;
