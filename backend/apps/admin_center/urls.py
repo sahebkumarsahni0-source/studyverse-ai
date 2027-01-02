@@ -22,4 +22,6 @@ urlpatterns = [
     path("all-india/community/", all_india_admin.admin_community_threads, name="admin-all-india-community"),
     path("all-india/community/<uuid:pk>/action/", all_india_admin.admin_community_thread_action, name="admin-all-india-community-action"),
     path("all-india/important-questions/", all_india_admin.admin_important_questions, name="admin-all-india-important-questions"),
+    path("upload-media/", all_india_admin.admin_upload_media, name="admin-upload-media"),
+    path("media/<str:filename>", all_india_admin.serve_uploaded_media, name="admin-serve-media"),
 ]

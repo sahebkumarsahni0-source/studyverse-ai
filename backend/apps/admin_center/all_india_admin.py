@@ -291,3 +291,86 @@ def admin_seed_all_india_catalog(_request):
     from .catalog_seeder import seed_all_india_catalog
     result = seed_all_india_catalog()
     return api_response(result)
+
+
+import mimetypes
+import re
+import uuid
+from pathlib import Path
+from django.conf import settings
+from django.http import FileResponse, Http404
+from rest_framework.decorators import parser_classes
+from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.permissions import AllowAny
+
+MEDIA_UPLOAD_DIR = Path(settings.BASE_DIR) / "uploaded_media"
+ALLOWED_UPLOAD_EXTENSIONS = {".pdf", ".png", ".jpg", ".jpeg", ".webp"}
+MAX_PDF_BYTES = 15 * 1024 * 1024
+MAX_IMG_BYTES = 5 * 1024 * 1024
+
+
+def _valid_magic(ext: str, head: bytes) -> bool:
+    if ext == ".pdf":
+        return head.startswith(b"%PDF-")
+    if ext == ".png":
+        return head.startswith(b"\x89PNG\r\n\x1a\n")
+    if ext in {".jpg", ".jpeg"}:
+        return head.startswith(b"\xff\xd8\xff")
+    if ext == ".webp":
+        return head.startswith(b"RIFF") and head[8:12] == b"WEBP"
+    return False
+
+
+@api_view(["POST"])
+@permission_classes([IsAdminUser])
+@parser_classes([MultiPartParser, FormParser])
+def admin_upload_media(request):
+    """Upload a PDF or Image directly from Admin PC and return its live HTTPS URL."""
+    uploaded = request.FILES.get("file")
+    if not uploaded:
+        return api_error("missing_file", "Koi file select nahi ki gayi.", status=400)
+
+    ext = Path(uploaded.name).suffix.lower()
+    if ext not in ALLOWED_UPLOAD_EXTENSIONS:
+        return api_error("invalid_type", "Sirf PDF, PNG, JPG, JPEG, ya WEBP file allowed hai.", status=400)
+
+    max_size = MAX_PDF_BYTES if ext == ".pdf" else MAX_IMG_BYTES
+    if uploaded.size > max_size:
+        return api_error("file_too_large", f"File size limit ({max_size // (1024*1024)} MB) se zyada hai.", status=400)
+
+    head = uploaded.read(16)
+    uploaded.seek(0)
+    if not _valid_magic(ext, head):
+        return api_error("invalid_file_content", "File content valid PDF ya Image nahi hai.", status=400)
+
+    MEDIA_UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    safe_stem = re.sub(r"[^a-zA-Z0-9_-]+", "_", Path(uploaded.name).stem)[:40] or "file"
+    stored_name = f"{uuid.uuid4().hex[:12]}_{safe_stem}{ext}"
+    dest = MEDIA_UPLOAD_DIR / stored_name
+    with dest.open("wb") as fh:
+        for chunk in uploaded.chunks():
+            fh.write(chunk)
+
+    abs_url = request.build_absolute_uri(f"/api/v1/admin-center/media/{stored_name}")
+    return api_response(
+        {
+            "url": abs_url,
+            "filename": stored_name,
+            "original_name": uploaded.name,
+            "size_bytes": uploaded.size,
+        },
+        status=201,
+    )
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def serve_uploaded_media(_request, filename: str):
+    """Serve admin-uploaded PDFs and Banner images safely."""
+    if not filename or Path(filename).name != filename or ".." in filename:
+        raise Http404("Invalid filename")
+    target = MEDIA_UPLOAD_DIR / filename
+    if not target.exists() or not target.is_file():
+        raise Http404("File not found")
+    ctype, _ = mimetypes.guess_type(str(target))
+    return FileResponse(target.open("rb"), content_type=ctype or "application/octet-stream")

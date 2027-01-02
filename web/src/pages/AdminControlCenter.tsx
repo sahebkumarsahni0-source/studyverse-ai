@@ -55,6 +55,83 @@ const ADMIN_NAV: Array<{ id: AdminSection; label: string; icon: React.ReactNode 
   { id: "settings", label: "System Settings", icon: <IconSettings size={16} /> },
 ];
 
+
+const SUBJECT_PRESETS = [
+  "All Subjects", "Mathematics", "Science", "Physics", "Chemistry", "Biology",
+  "Hindi", "English", "Social Science", "History", "Geography", "Indian Polity",
+  "Economy", "Bihar Special GK", "General Studies & GK", "Reasoning & Mental Ability",
+  "Computer & IT", "Current Affairs", "Child Development & Pedagogy", "Sanskrit", "Commerce & Accounts",
+];
+
+const OFFICIAL_SOURCES_PRESETS: Array<{ name: string; url: string }> = [
+  { name: "PIB / Official Govt Portal", url: "https://www.india.gov.in/" },
+  { name: "UPSC Official", url: "https://www.upsc.gov.in/" },
+  { name: "BPSC Official", url: "https://www.bpsc.bih.nic.in/" },
+  { name: "SSC Official", url: "https://ssc.gov.in/" },
+  { name: "Railway RRB", url: "https://www.rrbcdg.gov.in/" },
+  { name: "NTA (NEET / JEE / CUET)", url: "https://www.nta.ac.in/" },
+  { name: "CBSE Board", url: "https://www.cbse.gov.in/" },
+  { name: "Bihar Board (BSEB)", url: "https://secondary.biharboardonline.com/" },
+  { name: "UP Board (UPMSP)", url: "https://upmsp.edu.in/" },
+  { name: "IBPS / Banking", url: "https://www.ibps.in/" },
+];
+
+const ALL_INDIA_LANG_OPTIONS = [
+  { code: "hi", label: "Hindi (हिन्दी)" },
+  { code: "en", label: "English" },
+  { code: "bn", label: "Bengali (বাংলা)" },
+  { code: "ta", label: "Tamil (தமிழ்)" },
+  { code: "te", label: "Telugu (తెలుగు)" },
+  { code: "mr", label: "Marathi (मराठी)" },
+  { code: "gu", label: "Gujarati (ગુજરાતી)" },
+  { code: "kn", label: "Kannada (ಕನ್ನಡ)" },
+  { code: "ml", label: "Malayalam (മലയാളം)" },
+  { code: "pa", label: "Punjabi (ਪੰਜਾਬੀ)" },
+  { code: "or", label: "Odia (ଓଡ଼ିଆ)" },
+  { code: "ur", label: "Urdu (اردو)" },
+];
+
+const EXAM_CATEGORY_PRESETS = [
+  { slug: "school-classes-1-5", label: "Primary School (Class 1–5)" },
+  { slug: "school-classes-6-8", label: "Middle School (Class 6–8)" },
+  { slug: "board-class-9-10", label: "Class 9th & 10th Board Exams" },
+  { slug: "board-class-11-12", label: "Class 11th & 12th Board Exams" },
+  { slug: "upsc-state-pcs", label: "UPSC & State PCS (BPSC, UPPSC)" },
+  { slug: "ssc-railway", label: "SSC & Railway Exams" },
+  { slug: "banking-insurance", label: "Banking & Insurance (IBPS/SBI/RBI)" },
+  { slug: "medical-engineering", label: "NEET UG, JEE Main & CUET" },
+  { slug: "teaching-exams", label: "Teaching Exams (CTET/STET/BPSC TRE)" },
+  { slug: "police-defence", label: "Police & Defence (NDA/Agniveer)" },
+];
+
+const BOARD_AUTHORITY_PRESETS = [
+  { code: "CBSE", label: "CBSE (Central Board)" },
+  { code: "BSEB", label: "BSEB (Bihar Board)" },
+  { code: "UPMSP", label: "UPMSP (UP Board)" },
+  { code: "CISCE", label: "CISCE (ICSE/ISC)" },
+  { code: "STATE_BOARDS", label: "All-India State Boards" },
+  { code: "UPSC", label: "UPSC" },
+  { code: "BPSC", label: "BPSC (Bihar PSC)" },
+  { code: "SSC", label: "SSC" },
+  { code: "RRB", label: "RRB (Railway)" },
+  { code: "IBPS", label: "IBPS (Banking)" },
+  { code: "NTA", label: "NTA (NEET/JEE/CUET)" },
+  { code: "POLICE_DEF", label: "Police & Defence Boards" },
+];
+
+const BANNER_TARGET_SCREENS = [
+  { value: "Home", label: "Home Dashboard" },
+  { value: "AI Teacher", label: "AI Teacher & Photo Doubt" },
+  { value: "Mock Tests", label: "CBT Mock Tests" },
+  { value: "PDF Library", label: "PDF Library (Class 1–12 & Exams)" },
+  { value: "Current Affairs", label: "Current Affairs & Exam Alerts" },
+  { value: "Important Questions", label: "AI Important Questions Hub" },
+  { value: "Community", label: "Student Community" },
+  { value: "Achievements", label: "Achievements & Certificates" },
+  { value: "Refer & Earn", label: "Refer & Earn Wallet" },
+  { value: "Subscription", label: "Plans & Subscription" },
+];
+
 const fmtLabel = (k: string) => k.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 const fmtVal = (v: unknown): string => {
   if (v === null || v === undefined || v === "") return "—";
@@ -304,6 +381,50 @@ export const AdminControlCenter: React.FC = () => {
   const [homeBanners, setHomeBanners] = useState<Array<Record<string, any>>>([]);
   const [bannerForm, setBannerForm] = useState({ title: "", subtitle: "", image_url: "", target_screen: "Home" });
   const [bannerMsg, setBannerMsg] = useState("");
+  const [uploadingPdf, setUploadingPdf] = useState(false);
+  const [uploadingBannerImg, setUploadingBannerImg] = useState(false);
+
+  const handlePdfFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingPdf(true);
+    setPdfFolderMsg("PDF file upload ho rahi hai...");
+    try {
+      const res = await api.uploadFile<{ url: string; original_name: string }>("/api/v1/admin-center/upload-media/", file);
+      if (res.success && res.data?.url) {
+        setNewPdfForm((v) => ({
+          ...v,
+          pdf_url: res.data.url,
+          title: v.title || file.name.replace(/\.pdf$/i, ""),
+        }));
+        setPdfFolderMsg(`PDF uploaded (${file.name})! Ab 'Save PDF' dabao.`);
+      } else {
+        setPdfFolderMsg(res.error?.message || "PDF upload failed.");
+      }
+    } finally {
+      setUploadingPdf(false);
+      e.target.value = "";
+    }
+  };
+
+  const handleBannerImgUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingBannerImg(true);
+    setBannerMsg("Banner image upload ho rahi hai...");
+    try {
+      const res = await api.uploadFile<{ url: string; original_name: string }>("/api/v1/admin-center/upload-media/", file);
+      if (res.success && res.data?.url) {
+        setBannerForm((b) => ({ ...b, image_url: res.data.url }));
+        setBannerMsg(`Image uploaded (${file.name})! Ab 'Publish Home Banner' dabao.`);
+      } else {
+        setBannerMsg(res.error?.message || "Image upload failed.");
+      }
+    } finally {
+      setUploadingBannerImg(false);
+      e.target.value = "";
+    }
+  };
 
   const seedFullAllIndiaCatalog = async () => {
     setSeedingCatalog(true);
@@ -777,10 +898,18 @@ export const AdminControlCenter: React.FC = () => {
                   <option value="cuet-ug">CUET UG</option>
                   <option value="police-defence-all">Police & Defence (NDA / Agniveer)</option>
                 </select>
-                <input className="sv-input" placeholder="Subject (e.g. Mathematics)" value={newPdfForm.subject_name} onChange={(e) => setNewPdfForm((v) => ({ ...v, subject_name: e.target.value }))} required />
+                <select className="sv-select" value={SUBJECT_PRESETS.includes(newPdfForm.subject_name) ? newPdfForm.subject_name : "All Subjects"} onChange={(e) => setNewPdfForm((v) => ({ ...v, subject_name: e.target.value }))}>
+                  {SUBJECT_PRESETS.map((s) => <option key={s} value={s}>{s}</option>)}
+                </select>
               </div>
               <input className="sv-input" placeholder="PDF Title (e.g. Class 10 Bihar Board Maths VVI Notes)" value={newPdfForm.title} onChange={(e) => setNewPdfForm((v) => ({ ...v, title: e.target.value }))} required />
-              <input className="sv-input" placeholder="Official / Drive HTTPS PDF URL (https://...)" value={newPdfForm.pdf_url} onChange={(e) => setNewPdfForm((v) => ({ ...v, pdf_url: e.target.value }))} required />
+              <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 8, alignItems: "center" }}>
+                <input className="sv-input" placeholder="PDF URL paste karein (https://...) YA right side se PDF file upload karein" value={newPdfForm.pdf_url} onChange={(e) => setNewPdfForm((v) => ({ ...v, pdf_url: e.target.value }))} required />
+                <label className="sv-btn sv-btn-sm" style={{ cursor: "pointer", whiteSpace: "nowrap" }}>
+                  {uploadingPdf ? "Uploading PDF..." : "Upload PDF File"}
+                  <input type="file" accept="application/pdf,.pdf" style={{ display: "none" }} disabled={uploadingPdf} onChange={(e) => void handlePdfFileUpload(e)} />
+                </label>
+              </div>
               {pdfFolderMsg && <div className="sv-alert sv-alert-info">{pdfFolderMsg}</div>}
               <button className="sv-btn sv-btn-primary" type="submit">Add PDF to {newPdfForm.class_or_level} Folder</button>
             </form>
@@ -833,7 +962,7 @@ export const AdminControlCenter: React.FC = () => {
             <SectionHeader title={ADMIN_NAV.find((n) => n.id === section)?.label || "Module"} subtitle="Live backend-backed admin data; unavailable actions are not simulated." />
             {adminLoadError && <div className="sv-alert sv-alert-warn">{adminLoadError}</div>}
             {section === "knowledge_db" && <div className="sv-grid" style={{gap:16}}><form className="sv-card-subtle sv-grid" onSubmit={(e)=>void createKnowledgeItem(e)} style={{gap:10}}><strong>Add knowledge record (draft)</strong><input className="sv-input" value={knowledgeTitle} onChange={(e)=>setKnowledgeTitle(e.target.value)} placeholder="Title" required/><textarea className="sv-textarea" value={knowledgeQuestion} onChange={(e)=>setKnowledgeQuestion(e.target.value)} placeholder="Question / knowledge text" required/><textarea className="sv-textarea" value={knowledgeExplanation} onChange={(e)=>setKnowledgeExplanation(e.target.value)} placeholder="Explanation"/><small>New records are saved as AI-generated drafts. They are not published or labelled official PYQs.</small><button className="sv-btn sv-btn-primary" type="submit">Save draft to database</button></form><div className="sv-grid">{adminKnowledgeItems.length ? adminKnowledgeItems.map((item)=><div className="sv-card-subtle" key={String(item.id)} style={{marginBottom:8}}><p>{String(item.content_origin)} · {String(item.verification_status)} · {String(item.embedding_status)}</p><small>{String(item.exam || "No exam linked")} · {String(item.subject_name || "No subject")} · v{String(item.current_version)}</small><input className="sv-input" style={{marginTop:8}} value={knowledgeDrafts[String(item.id)]?.title ?? String(item.title || "")} onChange={e=>setKnowledgeDrafts(d=>({...d,[String(item.id)]:{title:e.target.value,question_text:d[String(item.id)]?.question_text ?? String(item.question_text || ""),explanation:d[String(item.id)]?.explanation ?? String(item.explanation || "")}}))}/><textarea className="sv-textarea" style={{marginTop:8}} value={knowledgeDrafts[String(item.id)]?.question_text ?? String(item.question_text || "")} onChange={e=>setKnowledgeDrafts(d=>({...d,[String(item.id)]:{title:d[String(item.id)]?.title ?? String(item.title || ""),question_text:e.target.value,explanation:d[String(item.id)]?.explanation ?? String(item.explanation || "")}}))}/><textarea className="sv-textarea" style={{marginTop:8}} value={knowledgeDrafts[String(item.id)]?.explanation ?? String(item.explanation || "")} onChange={e=>setKnowledgeDrafts(d=>({...d,[String(item.id)]:{title:d[String(item.id)]?.title ?? String(item.title || ""),question_text:d[String(item.id)]?.question_text ?? String(item.question_text || ""),explanation:e.target.value}}))}/><button className="sv-btn sv-btn-sm" style={{marginTop:8}} onClick={()=>void saveKnowledgeItem(String(item.id))}>Save version</button></div>) : <EmptyState title="No knowledge records" description="The database currently has no active records. No sample knowledge is inserted."/>}</div></div>}
-            {section === "exams" && <div className="sv-grid" style={{gap:16,marginBottom:18}}><div className="sv-card-subtle" style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}><div><strong>All-India Classes 1–12, State Boards &amp; Competitive Exams Catalog</strong><div style={{fontSize:12,opacity:0.8}}>Ek click me Class 1–12 (CBSE, Bihar Board, UP Board, NCERT) + UPSC, BPSC, SSC, Railway, Banking, NEET, JEE, CUET, CTET, Police/Defence ke Subjects &amp; Topics database me load karein.</div></div><button className="sv-btn sv-btn-primary" disabled={seedingCatalog} onClick={()=>void seedFullAllIndiaCatalog()}>{seedingCatalog ? "Loading Catalog..." : "1-Click Load All Classes & Exams"}</button></div>{seedCatalogMsg && <div className="sv-alert sv-alert-info">{seedCatalogMsg}</div>}<form className="sv-card-subtle sv-grid" style={{gap:8}} onSubmit={(e)=>void createExam(e)}><strong>Create Exam Record</strong><input className="sv-input" placeholder="Exam name" value={newExam.name} onChange={e=>setNewExam(v=>({...v,name:e.target.value}))} required/><input className="sv-input" placeholder="Unique slug (e.g. bpsc)" value={newExam.slug} onChange={e=>setNewExam(v=>({...v,slug:e.target.value}))} required/><input className="sv-input" placeholder="Existing category slug" value={newExam.category_slug} onChange={e=>setNewExam(v=>({...v,category_slug:e.target.value}))} required/><input className="sv-input" placeholder="Existing authority code" value={newExam.authority_code} onChange={e=>setNewExam(v=>({...v,authority_code:e.target.value}))} required/><button className="sv-btn sv-btn-primary" type="submit">Create exam</button><small>Uses existing category and authority records. No syllabus or questions are invented.</small></form><div className="sv-card-subtle"><strong>Syllabus Versions & Approval</strong><select className="sv-select" value={selectedExamForSyllabus} onChange={e=>setSelectedExamForSyllabus(e.target.value)}><option value="">Choose exam</option>{examRows.map(e=><option key={String(e.slug)} value={String(e.slug)}>{String(e.name)}</option>)}</select><button className="sv-btn sv-btn-sm" style={{marginTop:8}} onClick={()=>void loadSyllabusVersions()} disabled={!selectedExamForSyllabus}>Load versions</button>{syllabusVersions.map(v=><div key={String(v.id)} style={{padding:10,borderBottom:"1px solid var(--sv-border)"}}><strong>Version {String(v.version_number)} · {String(v.label)}</strong><p style={{fontSize:12}}>{String(v.verification_status)} · {v.is_current?"Current":"Not current"} · {v.is_locked?"Locked":"Editable"}</p>{!v.is_locked && <button className="sv-btn sv-btn-sm" onClick={()=>void approveSyllabus(String(v.id))}>Approve & lock</button>}</div>)}</div></div>}
+            {section === "exams" && <div className="sv-grid" style={{gap:16,marginBottom:18}}><div className="sv-card-subtle" style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}><div><strong>All-India Classes 1–12, State Boards &amp; Competitive Exams Catalog</strong><div style={{fontSize:12,opacity:0.8}}>Ek click me Class 1–12 (CBSE, Bihar Board, UP Board, NCERT) + UPSC, BPSC, SSC, Railway, Banking, NEET, JEE, CUET, CTET, Police/Defence ke Subjects &amp; Topics database me load karein.</div></div><button className="sv-btn sv-btn-primary" disabled={seedingCatalog} onClick={()=>void seedFullAllIndiaCatalog()}>{seedingCatalog ? "Loading Catalog..." : "1-Click Load All Classes & Exams"}</button></div>{seedCatalogMsg && <div className="sv-alert sv-alert-info">{seedCatalogMsg}</div>}<form className="sv-card-subtle sv-grid" style={{gap:8}} onSubmit={(e)=>void createExam(e)}><strong>Create Exam Record</strong><input className="sv-input" placeholder="Exam name" value={newExam.name} onChange={e=>setNewExam(v=>({...v,name:e.target.value}))} required/><input className="sv-input" placeholder="Unique slug (e.g. bpsc)" value={newExam.slug} onChange={e=>setNewExam(v=>({...v,slug:e.target.value}))} required/><select className="sv-select" value={newExam.category_slug} onChange={e=>setNewExam(v=>({...v,category_slug:e.target.value}))} required><option value="">Select Category (Class / Exam Group)</option>{EXAM_CATEGORY_PRESETS.map(c=><option key={c.slug} value={c.slug}>{c.label}</option>)}</select><select className="sv-select" value={newExam.authority_code} onChange={e=>setNewExam(v=>({...v,authority_code:e.target.value}))} required><option value="">Select Board / Exam Authority</option>{BOARD_AUTHORITY_PRESETS.map(a=><option key={a.code} value={a.code}>{a.label}</option>)}</select><button className="sv-btn sv-btn-primary" type="submit">Create exam</button><small>Uses existing category and authority records. No syllabus or questions are invented.</small></form><div className="sv-card-subtle"><strong>Syllabus Versions & Approval</strong><select className="sv-select" value={selectedExamForSyllabus} onChange={e=>setSelectedExamForSyllabus(e.target.value)}><option value="">Choose exam</option>{examRows.map(e=><option key={String(e.slug)} value={String(e.slug)}>{String(e.name)}</option>)}</select><button className="sv-btn sv-btn-sm" style={{marginTop:8}} onClick={()=>void loadSyllabusVersions()} disabled={!selectedExamForSyllabus}>Load versions</button>{syllabusVersions.map(v=><div key={String(v.id)} style={{padding:10,borderBottom:"1px solid var(--sv-border)"}}><strong>Version {String(v.version_number)} · {String(v.label)}</strong><p style={{fontSize:12}}>{String(v.verification_status)} · {v.is_current?"Current":"Not current"} · {v.is_locked?"Locked":"Editable"}</p>{!v.is_locked && <button className="sv-btn sv-btn-sm" onClick={()=>void approveSyllabus(String(v.id))}>Approve & lock</button>}</div>)}</div></div>}
             {section === "exams" && (examRows.length ? <div className="sv-table-wrap"><table className="sv-table"><thead><tr><th>Exam</th><th>Slug</th><th>Authority</th><th>Official Website</th></tr></thead><tbody>{examRows.map(e=><tr key={e.id}><td>{e.name}</td><td>{e.slug}</td><td>{e.authority}</td><td>{e.official_website ? <a href={e.official_website} target="_blank" rel="noreferrer">Open</a> : "—"}</td></tr>)}</tbody></table></div> : <EmptyState title="No active exams" description="Exam records are loaded from Exam Intelligence. Add and approve exams through the secured admin APIs." />)}
             {section === "content" && (verificationRows.length ? <div className="sv-grid">{verificationRows.map((q,i)=><div className="sv-card-subtle" key={String(q.id||i)}><strong>{String(q.prompt_text||q.title||"Question")}</strong><p>{String(q.source_type||"")} · {String(q.verification_status||"")}</p><small>{String(q.source_url || q.pyq_source?.official_url || "No official source URL recorded")}</small><div style={{display:"flex",gap:8,marginTop:10}}><button className="sv-btn sv-btn-sm" onClick={()=>void verifyQuestion(q,"verified")}>Mark verified</button><button className="sv-btn sv-btn-sm" onClick={()=>void verifyQuestion(q,"rejected")}>Reject</button></div></div>)}</div> : <EmptyState title="Verification queue empty or unavailable" description="Only pending imported questions appear here. No placeholder questions are shown." />)}
             {section === "security" && (Object.keys(health).length ? <TelemetryGrid data={health as Record<string, unknown>} emptyMessage="No health metrics returned." /> : <EmptyState icon={<IconShield size={22}/>} title="Health snapshot unavailable" description="Sign in with a Django staff/superuser account. The endpoint never returns provider secrets."/>)}
@@ -968,16 +1097,20 @@ export const AdminControlCenter: React.FC = () => {
                   <input className="sv-input" placeholder="Headline / Exam Alert Title (e.g. BPSC 71st Prelims Admit Card Out)" value={caForm.title} onChange={(e) => setCaForm((f) => ({ ...f, title: e.target.value }))} required />
                   <textarea className="sv-input" rows={3} placeholder="Summary / Key exam points (Hindi or English)" value={caForm.summary} onChange={(e) => setCaForm((f) => ({ ...f, summary: e.target.value }))} required />
                   <div className="sv-grid sv-grid-3" style={{ gap: 8 }}>
-                    <select className="sv-input" value={caForm.language} onChange={(e) => setCaForm((f) => ({ ...f, language: e.target.value }))}>
-                      <option value="hi">Hindi (hi)</option>
-                      <option value="en">English (en)</option>
-                      <option value="bn">Bengali (bn)</option>
-                      <option value="ta">Tamil (ta)</option>
-                      <option value="te">Telugu (te)</option>
-                      <option value="mr">Marathi (mr)</option>
+                    <select className="sv-select" value={caForm.language} onChange={(e) => setCaForm((f) => ({ ...f, language: e.target.value }))}>
+                      {ALL_INDIA_LANG_OPTIONS.map((l) => <option key={l.code} value={l.code}>{l.label}</option>)}
                     </select>
-                    <input className="sv-input" placeholder="Source Name (e.g. PIB, UPSC, BPSC)" value={caForm.primary_source_name} onChange={(e) => setCaForm((f) => ({ ...f, primary_source_name: e.target.value }))} />
-                    <input className="sv-input" placeholder="Official Source URL" value={caForm.primary_source_url} onChange={(e) => setCaForm((f) => ({ ...f, primary_source_url: e.target.value }))} />
+                    <select
+                      className="sv-select"
+                      value={caForm.primary_source_name}
+                      onChange={(e) => {
+                        const chosen = OFFICIAL_SOURCES_PRESETS.find((x) => x.name === e.target.value);
+                        setCaForm((f) => ({ ...f, primary_source_name: e.target.value, primary_source_url: chosen ? chosen.url : f.primary_source_url }));
+                      }}
+                    >
+                      {OFFICIAL_SOURCES_PRESETS.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}
+                    </select>
+                    <input className="sv-input" placeholder="Official Source URL (auto-filled)" value={caForm.primary_source_url} onChange={(e) => setCaForm((f) => ({ ...f, primary_source_url: e.target.value }))} />
                   </div>
                   <button className="sv-btn sv-btn-primary" type="submit">Publish Live to Student App</button>
                 </form>
@@ -1089,9 +1222,23 @@ export const AdminControlCenter: React.FC = () => {
               <div className="sv-grid" style={{ gap: 16 }}>
                 <form className="sv-card-subtle sv-grid" style={{ gap: 8, padding: 14 }} onSubmit={(e) => void addHomeBanner(e)}>
                   <strong>Home Screen Slider Banner Manager (Android &amp; Web)</strong>
-                  <input className="sv-input" placeholder="Banner Title (e.g. BPSC & Bihar Board Free Crash Course)" value={bannerForm.title} onChange={(e) => setBannerForm((b) => ({ ...b, title: e.target.value }))} required />
+                  <div className="sv-grid sv-grid-2" style={{ gap: 8 }}>
+                    <input className="sv-input" placeholder="Banner Title (e.g. BPSC & Bihar Board Free Crash Course)" value={bannerForm.title} onChange={(e) => setBannerForm((b) => ({ ...b, title: e.target.value }))} required />
+                    <select className="sv-select" value={bannerForm.target_screen} onChange={(e) => setBannerForm((b) => ({ ...b, target_screen: e.target.value }))}>
+                      {BANNER_TARGET_SCREENS.map((s) => <option key={s.value} value={s.value}>Open Screen: {s.label}</option>)}
+                    </select>
+                  </div>
                   <input className="sv-input" placeholder="Subtitle / Offer Tagline" value={bannerForm.subtitle} onChange={(e) => setBannerForm((b) => ({ ...b, subtitle: e.target.value }))} />
-                  <input className="sv-input" placeholder="Banner Image HTTPS URL (https://...)" value={bannerForm.image_url} onChange={(e) => setBannerForm((b) => ({ ...b, image_url: e.target.value }))} required />
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr auto", gap: 8, alignItems: "center" }}>
+                    <input className="sv-input" placeholder="Image URL paste karein (https://...) YA right side se Image upload karein" value={bannerForm.image_url} onChange={(e) => setBannerForm((b) => ({ ...b, image_url: e.target.value }))} required />
+                    <label className="sv-btn sv-btn-sm" style={{ cursor: "pointer", whiteSpace: "nowrap" }}>
+                      {uploadingBannerImg ? "Uploading Image..." : "Upload Banner Image"}
+                      <input type="file" accept="image/png,image/jpeg,image/webp,.png,.jpg,.jpeg,.webp" style={{ display: "none" }} disabled={uploadingBannerImg} onChange={(e) => void handleBannerImgUpload(e)} />
+                    </label>
+                  </div>
+                  {bannerForm.image_url && (
+                    <img src={bannerForm.image_url} alt="Banner preview" style={{ maxHeight: 110, borderRadius: 8, objectFit: "cover", border: "1px solid var(--sv-border)" }} />
+                  )}
                   <button className="sv-btn sv-btn-primary" type="submit">Publish Home Banner</button>
                 </form>
                 {bannerMsg && <div className="sv-alert sv-alert-info">{bannerMsg}</div>}

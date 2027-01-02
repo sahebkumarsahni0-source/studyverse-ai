@@ -63,6 +63,29 @@ export const api = {
   patch: <T>(path: string, body?: unknown) =>
     request<T>(path, { method: "PATCH", body: body !== undefined ? JSON.stringify(body) : undefined }),
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+  uploadFile: async <T>(path: string, file: File): Promise<ApiEnvelope<T>> => {
+    const fd = new FormData();
+    fd.append("file", file);
+    const headers: Record<string, string> = {};
+    const csrf = getCookie("csrftoken");
+    if (csrf) headers["X-CSRFToken"] = csrf;
+    const res = await fetch(`${API_BASE}${path}`, {
+      method: "POST",
+      credentials: "include",
+      headers,
+      body: fd,
+    });
+    try {
+      return (await res.json()) as ApiEnvelope<T>;
+    } catch {
+      return {
+        success: false,
+        data: null as unknown as T,
+        error: { code: `HTTP_${res.status}`, message: `Server returned status ${res.status}` },
+        meta: {},
+      };
+    }
+  },
 
   // Auth
   me: () => request<AuthUser>("/api/v1/accounts/me/"),

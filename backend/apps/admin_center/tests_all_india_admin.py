@@ -110,3 +110,21 @@ class AllIndiaAdminSuiteTests(TestCase):
         self.assertGreaterEqual(totals["exams"], 20)
         self.assertGreaterEqual(totals["subjects"], 50)
         self.assertGreaterEqual(totals["topics"], 150)
+
+    def test_admin_direct_pdf_and_image_upload(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        pdf_file = SimpleUploadedFile("notes.pdf", b"%PDF-1.4 sample pdf content", content_type="application/pdf")
+        res_pdf = self.admin_client.post("/api/v1/admin-center/upload-media/", {"file": pdf_file}, format="multipart")
+        self.assertEqual(res_pdf.status_code, 201)
+        pdf_fname = res_pdf.json()["data"]["filename"]
+        serve_pdf = self.student_client.get(f"/api/v1/admin-center/media/{pdf_fname}")
+        self.assertEqual(serve_pdf.status_code, 200)
+
+        png_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
+        img_file = SimpleUploadedFile("banner.png", png_bytes, content_type="image/png")
+        res_img = self.admin_client.post("/api/v1/admin-center/upload-media/", {"file": img_file}, format="multipart")
+        self.assertEqual(res_img.status_code, 201)
+        img_fname = res_img.json()["data"]["filename"]
+        serve_img = self.student_client.get(f"/api/v1/admin-center/media/{img_fname}")
+        self.assertEqual(serve_img.status_code, 200)
