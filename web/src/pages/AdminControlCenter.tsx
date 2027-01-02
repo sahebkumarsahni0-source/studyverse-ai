@@ -926,15 +926,15 @@ export const AdminControlCenter: React.FC = () => {
                 {allIndiaSummary ? (
                   <>
                     <div className="sv-grid sv-grid-3" style={{ gap: 12 }}>
-                      <StatCard label="Supported Languages" value={String(allIndiaSummary.supported_languages_count || 12)} />
-                      <StatCard label="Open Support Tickets" value={String(allIndiaSummary.metrics?.support_tickets_open ?? 0)} />
-                      <StatCard label="Current Affairs Published" value={String(allIndiaSummary.metrics?.current_affairs_published ?? 0)} />
-                      <StatCard label="Community Threads" value={String(allIndiaSummary.metrics?.community_threads_total ?? 0)} />
-                      <StatCard label="Offline Vault Saves" value={String(allIndiaSummary.metrics?.offline_vault_items_total ?? 0)} />
-                      <StatCard label="Important Questions" value={String(allIndiaSummary.metrics?.important_questions_total ?? 0)} />
-                      <StatCard label="Completed Mock Tests" value={String(allIndiaSummary.metrics?.completed_tests_total ?? 0)} />
-                      <StatCard label="AI Study Plans" value={String(allIndiaSummary.metrics?.study_plans_total ?? 0)} />
-                      <StatCard label="Total Students" value={String(allIndiaSummary.metrics?.total_students ?? 0)} />
+                      <StatCard label="Supported Languages" value={String(allIndiaSummary.supported_languages_count || 12)} icon={<IconSparkles size={18} />} accent="primary" />
+                      <StatCard label="Open Support Tickets" value={String(allIndiaSummary.metrics?.support_tickets_open ?? 0)} icon={<IconUsers size={18} />} accent="amber" />
+                      <StatCard label="Current Affairs Published" value={String(allIndiaSummary.metrics?.current_affairs_published ?? 0)} icon={<IconFileText size={18} />} accent="teal" />
+                      <StatCard label="Community Threads" value={String(allIndiaSummary.metrics?.community_threads_total ?? 0)} icon={<IconUsers size={18} />} accent="blue" />
+                      <StatCard label="Offline Vault Saves" value={String(allIndiaSummary.metrics?.offline_vault_items_total ?? 0)} icon={<IconDatabase size={18} />} accent="teal" />
+                      <StatCard label="Important Questions" value={String(allIndiaSummary.metrics?.important_questions_total ?? 0)} icon={<IconCheck size={18} />} accent="primary" />
+                      <StatCard label="Completed Mock Tests" value={String(allIndiaSummary.metrics?.completed_tests_total ?? 0)} icon={<IconTrophy size={18} />} accent="amber" />
+                      <StatCard label="AI Study Plans" value={String(allIndiaSummary.metrics?.study_plans_total ?? 0)} icon={<IconChart size={18} />} accent="blue" />
+                      <StatCard label="Total Students" value={String(allIndiaSummary.metrics?.total_students ?? 0)} icon={<IconUsers size={18} />} accent="primary" />
                     </div>
                     <div className="sv-card-subtle" style={{ padding: 14 }}>
                       <strong>Active Upgrade Modules ({(allIndiaSummary.modules_status || []).length})</strong>
