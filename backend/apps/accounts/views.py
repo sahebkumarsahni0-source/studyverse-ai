@@ -69,14 +69,30 @@ def register_view(request):
 def login_view(request):
     email = (request.data.get("email") or "").strip().lower()
     password = request.data.get("password") or ""
+    if not email or not password:
+        return api_response(
+            success=False,
+            error={"code": "INVALID_CREDENTIALS", "message": "Email aur password dono zaroori hain."},
+            status=400,
+        )
     user = authenticate(request, email=email, password=password)
+    if not user:
+        candidate = User.objects.filter(email__iexact=email).first()
+        if candidate and candidate.check_password(password):
+            user = candidate
+        elif not candidate:
+            return api_response(
+                success=False,
+                error={"code": "ACCOUNT_NOT_FOUND", "message": "Is email se koi account nahi mila. Kripya email check karein ya naya account Register karein."},
+                status=401,
+            )
     if not user or user.account_state != "active":
         return api_response(
             success=False,
-            error={"code": "INVALID_CREDENTIALS", "message": "Invalid credentials or this account is not currently permitted to sign in."},
+            error={"code": "INVALID_CREDENTIALS", "message": "Email ya password galat hai, ya account active nahi hai."},
             status=401,
         )
-    login(request, user)
+    login(request, user, backend="django.contrib.auth.backends.ModelBackend")
     return api_response(_user_payload(user))
 
 

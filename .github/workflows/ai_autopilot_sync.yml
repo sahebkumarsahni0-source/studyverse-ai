@@ -1,0 +1,30 @@
+name: STUDYVERSE AI Exam Notice Auto-Pilot (6-Hourly)
+
+on:
+  schedule:
+    # Runs every 6 hours (00:30, 06:30, 12:30, 18:30 UTC) — 100% Free on GitHub Actions
+    - cron: "30 */6 * * *"
+  workflow_dispatch:
+
+jobs:
+  run-ai-exam-autopilot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake Render Backend
+        run: |
+          curl -sS --max-time 60 "https://studyverse-ai-1ynw.onrender.com/health/" || true
+          sleep 5
+
+      - name: Trigger AI Exam Notice Auto-Pilot & Student Notifications
+        env:
+          CRON_TOKEN: ${{ secrets.AI_AUTOPILOT_CRON_TOKEN }}
+        run: |
+          if [ -z "$CRON_TOKEN" ]; then
+            echo "AI_AUTOPILOT_CRON_TOKEN secret not set yet in GitHub repo Settings -> Secrets -> Actions."
+            exit 0
+          fi
+          curl -fsS --max-time 90 -X POST \
+            -H "Content-Type: application/json" \
+            -H "X-Autopilot-Token: $CRON_TOKEN" \
+            -d '{"auto_publish": true, "notify_students": true}' \
+            "https://studyverse-ai-1ynw.onrender.com/api/v1/admin-center/all-india/ai-autopilot-cron/"

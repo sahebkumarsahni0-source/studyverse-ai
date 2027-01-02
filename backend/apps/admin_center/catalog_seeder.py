@@ -198,6 +198,67 @@ EXAMS_CATALOG = [
 ]
 
 
+
+
+OFFICIAL_GOVT_PDFS = [
+    # Class 1 to Class 12 — Official NCERT Textbooks PDF Portal (Hindi, English, Urdu)
+    ("NCERT Class 1 All-Subjects Official Textbooks (PDF)", "all-boards", "NCERT / All School Boards", "Class 1", "All Subjects", "https://ncert.nic.in/textbook.php", "NCERT (ncert.nic.in)", "hi-en"),
+    ("NCERT Class 2 All-Subjects Official Textbooks (PDF)", "all-boards", "NCERT / All School Boards", "Class 2", "All Subjects", "https://ncert.nic.in/textbook.php", "NCERT (ncert.nic.in)", "hi-en"),
+    ("NCERT Class 3 All-Subjects Official Textbooks (PDF)", "all-boards", "NCERT / All School Boards", "Class 3", "All Subjects", "https://ncert.nic.in/textbook.php", "NCERT (ncert.nic.in)", "hi-en"),
+    ("NCERT Class 4 All-Subjects Official Textbooks (PDF)", "all-boards", "NCERT / All School Boards", "Class 4", "All Subjects", "https://ncert.nic.in/textbook.php", "NCERT (ncert.nic.in)", "hi-en"),
+    ("NCERT Class 5 All-Subjects Official Textbooks (PDF)", "all-boards", "NCERT / All School Boards", "Class 5", "All Subjects", "https://ncert.nic.in/textbook.php", "NCERT (ncert.nic.in)", "hi-en"),
+    ("NCERT Class 6 All-Subjects Official Textbooks (PDF)", "all-boards", "NCERT / All School Boards", "Class 6", "All Subjects", "https://ncert.nic.in/textbook.php", "NCERT (ncert.nic.in)", "hi-en"),
+    ("NCERT Class 7 All-Subjects Official Textbooks (PDF)", "all-boards", "NCERT / All School Boards", "Class 7", "All Subjects", "https://ncert.nic.in/textbook.php", "NCERT (ncert.nic.in)", "hi-en"),
+    ("NCERT Class 8 All-Subjects Official Textbooks (PDF)", "all-boards", "NCERT / All School Boards", "Class 8", "All Subjects", "https://ncert.nic.in/textbook.php", "NCERT (ncert.nic.in)", "hi-en"),
+    ("NCERT Class 9 All-Subjects Official Textbooks (PDF)", "all-boards", "NCERT / All School Boards", "Class 9", "All Subjects", "https://ncert.nic.in/textbook.php", "NCERT (ncert.nic.in)", "hi-en"),
+    ("NCERT Class 10 All-Subjects Official Textbooks (PDF)", "all-boards", "NCERT / All School Boards", "Class 10", "All Subjects", "https://ncert.nic.in/textbook.php", "NCERT (ncert.nic.in)", "hi-en"),
+    ("NCERT Class 11 All-Subjects Official Textbooks (PDF)", "all-boards", "NCERT / All School Boards", "Class 11", "All Subjects", "https://ncert.nic.in/textbook.php", "NCERT (ncert.nic.in)", "hi-en"),
+    ("NCERT Class 12 All-Subjects Official Textbooks (PDF)", "all-boards", "NCERT / All School Boards", "Class 12", "All Subjects", "https://ncert.nic.in/textbook.php", "NCERT (ncert.nic.in)", "hi-en"),
+    ("NCERT Rationalised Syllabus Content (Class 6–12)", "all-boards", "NCERT / All School Boards", "Class 12", "All Subjects", "https://ncert.nic.in/rationalised-content.php", "NCERT (ncert.nic.in)", "hi-en"),
+    ("NCERT Class 12 Accountancy: Share Capital Official PDF", "all-boards", "NCERT / All School Boards", "Class 12", "Commerce & Accounts", "https://ncert.nic.in/textbook/pdf/leac201.pdf", "NCERT (ncert.nic.in)", "en"),
+
+    # CBSE Official Curriculum & Sample Question Papers (2025-26 & 2026-27)
+    ("CBSE Class 10 Official Sample Question Papers & Marking Scheme (2026–27)", "cbse", "CBSE Board", "Class 10", "All Subjects", "https://cbseacademic.nic.in/sqp_classx_2026-27.html", "CBSE Academic (cbseacademic.nic.in)", "hi-en"),
+    ("CBSE Class 10 Official Sample Question Papers & Marking Scheme (2025–26)", "cbse", "CBSE Board", "Class 10", "All Subjects", "https://cbseacademic.nic.in/sqp_classx_2025-26.html", "CBSE Academic (cbseacademic.nic.in)", "hi-en"),
+    ("CBSE Class 9–12 Official Curriculum & Syllabus (2026–27)", "cbse", "CBSE Board", "Class 10", "All Subjects", "https://cbseacademic.nic.in/curriculum_2027.html", "CBSE Academic (cbseacademic.nic.in)", "en"),
+    ("CBSE Class 12 Official Sample Question Paper Archive", "cbse", "CBSE Board", "Class 12", "All Subjects", "https://cbseacademic.nic.in/sqp_archive.html", "CBSE Academic (cbseacademic.nic.in)", "en"),
+
+    # Bihar Board (BSEB) Official Matric (Class 10) & Inter (Class 12) Model Papers
+    ("Bihar Board (BSEB) Class 10 Matric Official Model Papers", "bihar-board", "Bihar Board (BSEB)", "Class 10", "All Subjects", "http://biharboardonline.bihar.gov.in/model-question-papers", "BSEB Official", "hi"),
+    ("Bihar Board (BSEB) Class 10 Matric Hindi Official Model Paper PDF", "bihar-board", "Bihar Board (BSEB)", "Class 10", "Hindi", "http://biharboardonline.bihar.gov.in/sites/default/files/circulars/101_hindi-101.pdf", "BSEB Official", "hi"),
+    ("Bihar Board (BSEB) Class 12 Inter Official Model Question Papers 2027", "bihar-board", "Bihar Board (BSEB)", "Class 12", "All Subjects", "https://biharboardonline.com/modelpaperinter.html", "BSEB Official", "hi-en"),
+    ("Bihar Board (BSEB) Class 12 Inter Hindi Official Model Paper PDF", "bihar-board", "Bihar Board (BSEB)", "Class 12", "Hindi", "https://biharboardonline.com/files/106_206_306_Hindi.pdf", "BSEB Official", "hi"),
+
+    # UP Board (UPMSP) Official Class 10 & 12 Model Papers (2026-27)
+    ("UP Board (UPMSP) Class 10 & 12 All-Subject Official Model Papers", "up-board", "UP Board (UPMSP)", "Class 10", "All Subjects", "https://www.upmsp.edu.in/Board_ModelPaper.aspx", "UPMSP Official (upmsp.edu.in)", "hi"),
+    ("UP Board (UPMSP) Class 10 Hindi Official Model Paper 2026–27 PDF", "up-board", "UP Board (UPMSP)", "Class 10", "Hindi", "https://www.upmsp.edu.in/Downloads/ModelPaper/class10/901-Hindi.pdf", "UPMSP Official (upmsp.edu.in)", "hi"),
+
+    # UPSC, BPSC, UPPSC (Civil Services & State PCS)
+    ("UPSC Official Previous Year Question Papers (IAS / NDA / CDS / CAPF)", "upsc-cse", "UPSC CSE (IAS)", "Competitive", "General Studies & GK", "https://www.upsc.gov.in/exam-documents/question-papers/", "UPSC Official (upsc.gov.in)", "hi-en"),
+    ("UPSC Official Answer Keys, Cut-Off Marks & Exam Notices", "upsc-cse", "UPSC CSE (IAS)", "Competitive", "General Studies & GK", "https://www.upsc.gov.in/previous-exam-details/", "UPSC Official (upsc.gov.in)", "hi-en"),
+    ("BPSC Official Question Booklets Archive (CCE Prelims, Mains & TRE)", "bpsc", "BPSC CCE", "Competitive", "Bihar Special GK", "https://bpsc.bihar.gov.in/question-booklets/", "BPSC Official (bpsc.bihar.gov.in)", "hi-en"),
+    ("BPSC CCE Mains General Studies-I Official Question Paper PDF", "bpsc", "BPSC CCE", "Competitive", "General Studies & GK", "https://bpsc.bihar.gov.in/wp-content/uploads/BPSC_content/QuestionBooklets/General-Studies-I-1.pdf", "BPSC Official (bpsc.bihar.gov.in)", "hi-en"),
+    ("BPSC TRE Teacher Exam Official Question Booklet (Language, GS, Maths, Science) PDF", "ctet-bpsc-tre", "CTET / STET / BPSC TRE", "Competitive", "General Studies & GK", "https://bpsc.bihar.gov.in/wp-content/uploads/2025/01/NB-2024-08-09-07.pdf", "BPSC Official (bpsc.bihar.gov.in)", "hi-en"),
+    ("UPPSC Official Previous Year Question Papers Archive", "uppsc-pcs", "UPPSC / State PCS", "Competitive", "General Studies & GK", "https://uppsc.up.nic.in/OuterPages/PreQuesPapers.aspx?ID=PrevQues", "UPPSC Official (uppsc.up.nic.in)", "hi-en"),
+    ("UPPSC Official General Studies Previous Question Paper PDF", "uppsc-pcs", "UPPSC / State PCS", "Competitive", "General Studies & GK", "https://uppsc.up.nic.in/Upload_QuestionPaper/TQhfwGmebbABGkx1h86OzmmsubuI5l_prvpr.pdf", "UPPSC Official (uppsc.up.nic.in)", "hi-en"),
+
+    # Bihar Police (CSBC) & UP Police (UPPRPB)
+    ("Bihar Police Constable Official Syllabus PDF (CSBC Advt 01/2025)", "police-defence-all", "Police & Defence", "Competitive", "General Studies & GK", "https://csbc.bihar.gov.in/Advt/Syllabus%20-%2001-2025.pdf", "CSBC Bihar Police (csbc.bihar.gov.in)", "hi"),
+    ("Bihar Police CSBC All Posts Official Syllabus Portal", "police-defence-all", "Police & Defence", "Competitive", "General Studies & GK", "https://csbc.bihar.gov.in/Syllabus.htm", "CSBC Bihar Police (csbc.bihar.gov.in)", "hi"),
+    ("UP Police (UPPRPB) Official Written Exam Syllabus PDF", "police-defence-all", "Police & Defence", "Competitive", "General Studies & GK", "https://uppbpb.gov.in/FilesUploaded/Syllabus/Workshop_syllabus_00011a690dbb-168f-497d-945f-54b7a2da627a.pdf", "UPPRPB Official (uppbpb.gov.in)", "hi"),
+
+    # SSC, NTA (NEET / JEE / CUET), CTET & Banking
+    ("SSC Official Portal — CGL, CHSL, GD, MTS Syllabus & Notices", "ssc-cgl", "SSC / Railway / Police", "Competitive", "All Subjects", "https://ssc.gov.in/", "SSC Official (ssc.gov.in)", "hi-en"),
+    ("NTA NEET UG Official Question Paper PDF (Hindi + English)", "neet-ug", "NEET UG", "Competitive", "Biology", "https://nta.ac.in/Download/ExamPaper/Paper_20201106080951.pdf", "NTA Official (nta.ac.in)", "hi-en"),
+    ("NEET UG Official Information Bulletin & Syllabus (NTA)", "neet-ug", "NEET UG", "Competitive", "All Subjects", "https://neet.nta.nic.in/document/information-bulletin-english/", "NTA Official (neet.nta.nic.in)", "en"),
+    ("JEE Main 2027 Official Syllabus & Information Bulletin (NTA)", "jee-main", "JEE Main", "Competitive", "Physics", "https://jeemain.nta.nic.in/documents/", "NTA Official (jeemain.nta.nic.in)", "en"),
+    ("CUET UG & NTA Abhyas Official Practice & Answer Keys", "cuet-ug", "CUET UG", "Competitive", "All Subjects", "https://nta.ac.in/", "NTA Official (nta.ac.in)", "en"),
+    ("CTET Official Previous Question Papers (Feb 2026)", "ctet-bpsc-tre", "CTET / STET / BPSC TRE", "Competitive", "Child Development & Pedagogy", "https://ctet.nic.in/question-paper-feb-2026/", "CBSE CTET Official (ctet.nic.in)", "hi-en"),
+    ("CTET Official Information Bulletin & Syllabus Archive", "ctet-bpsc-tre", "CTET / STET / BPSC TRE", "Competitive", "Child Development & Pedagogy", "https://ctet.nic.in/previous-year-information-bulletin/", "CBSE CTET Official (ctet.nic.in)", "hi-en"),
+    ("IBPS Official Banking CRP (PO / Clerk / RRB) Portal", "banking-ibps-sbi", "Banking (IBPS / SBI / RBI)", "Competitive", "All Subjects", "https://www.ibps.in/", "IBPS Official (ibps.in)", "en"),
+]
+
+
 def seed_all_india_catalog() -> dict[str, int]:
     """Idempotently populate Authorities, Categories, Exams, Subjects, Chapters, and Topics."""
     created = {
@@ -206,6 +267,7 @@ def seed_all_india_catalog() -> dict[str, int]:
         "exams": 0,
         "subjects": 0,
         "topics": 0,
+        "official_pdfs": 0,
     }
     auth_map: dict[str, BoardAuthority] = {}
     for code, name, juris, url in AUTHORITIES:
@@ -266,6 +328,26 @@ def seed_all_india_catalog() -> dict[str, int]:
                 if t_new:
                     created["topics"] += 1
 
+    from apps.pdf_processing.models import StudyPDFResource
+
+    for title, exam_slug, exam_name, cls, subj_name, pdf_url, auth_name, lang in OFFICIAL_GOVT_PDFS:
+        _, p_new = StudyPDFResource.objects.get_or_create(
+            title=title,
+            class_or_level=cls,
+            exam_slug=exam_slug,
+            defaults={
+                "exam_name": exam_name,
+                "subject_name": subj_name,
+                "pdf_url": pdf_url,
+                "source_authority": auth_name,
+                "language": lang,
+                "is_official_public": True,
+                "is_active": True,
+            },
+        )
+        if p_new:
+            created["official_pdfs"] += 1
+
     return {
         "created": created,
         "totals": {
@@ -273,5 +355,6 @@ def seed_all_india_catalog() -> dict[str, int]:
             "exams": Exam.objects.count(),
             "subjects": Subject.objects.count(),
             "topics": Topic.objects.count(),
+            "official_pdfs": StudyPDFResource.objects.count(),
         },
     }

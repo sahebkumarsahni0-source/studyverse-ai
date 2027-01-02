@@ -24,4 +24,8 @@ urlpatterns = [
     path("all-india/important-questions/", all_india_admin.admin_important_questions, name="admin-all-india-important-questions"),
     path("upload-media/", all_india_admin.admin_upload_media, name="admin-upload-media"),
     path("media/<str:filename>", all_india_admin.serve_uploaded_media, name="admin-serve-media"),
+    path("all-india/ai-autopilot-run/", all_india_admin.admin_run_ai_autopilot, name="admin-ai-autopilot-run"),
+    path("all-india/ai-autopilot-cron/", all_india_admin.cron_run_ai_autopilot, name="admin-ai-autopilot-cron"),
+    path("all-india/backup-export/", all_india_admin.admin_backup_export, name="admin-backup-export"),
+    path("all-india/backup-restore/", all_india_admin.admin_backup_restore, name="admin-backup-restore"),
 ]

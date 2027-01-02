@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { api } from "../api/client";
 import { IconSparkles, IconVolume } from "../components/Icons";
 import { EmptyState, SectionHeader } from "../components/UIPrimitives";
@@ -29,6 +29,12 @@ interface ChatMsg {
   citations?: Array<{ title?: string; url?: string; source?: string }>;
 }
 
+interface SpeakLogEntry {
+  who: "you" | "ai";
+  text: string;
+  speakable?: string;
+}
+
 function entries(raw: any): Array<{ key: string; text: string }> {
   if (Array.isArray(raw)) {
     return raw.map((x: any, i: number) =>
@@ -49,8 +55,18 @@ function getExplanationText(exp: any): string {
   return String(exp.text || exp.summary || exp.reason || exp.message || exp.explanation || "Explanation recorded.");
 }
 
+function cleanTextForSpeech(raw: string): string {
+  return raw.replace(/[*_#`~>]/g, " ").replace(/\s+/g, " ").trim().slice(0, 3500);
+}
+
 export const AITeacherPage: React.FC<{ studentContext?: StudentContext }> = ({ studentContext }) => {
-  const [mode, setMode] = useState<"tutor" | "quiz">("tutor");
+  const [mode, setMode] = useState<"tutor" | "english" | "quiz">("tutor");
+
+  // Voice-first controls (Browser SpeechRecognition + speechSynthesis)
+  const [autoSpeak, setAutoSpeak] = useState(true);
+  const [isListening, setIsListening] = useState(false);
+  const [voiceNotice, setVoiceNotice] = useState("");
+  const recognitionRef = useRef<any>(null);
 
   // Tutor (Ask AI + Live Search + RAG) state
   const [prompt, setPrompt] = useState("");
@@ -61,6 +77,15 @@ export const AITeacherPage: React.FC<{ studentContext?: StudentContext }> = ({ s
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [chatBusy, setChatBusy] = useState(false);
   const [chatError, setChatError] = useState("");
+
+  // Voice-First Spoken English Coach state
+  const [skillsData, setSkillsData] = useState<Record<string, any> | null>(null);
+  const [speakScenario, setSpeakScenario] = useState("job_interview");
+  const [speakInput, setSpeakInput] = useState("");
+  const [speakLog, setSpeakLog] = useState<SpeakLogEntry[]>([]);
+  const [speakBusy, setSpeakBusy] = useState(false);
+  const [speakConfidence, setSpeakConfidence] = useState<{ score: number; level: string } | null>(null);
+  const [lessonScores, setLessonScores] = useState<Record<string, { score: number; spoken: string; feedback: string }>>({});
 
   // Structured Quiz (Part E) state
   const [examSlug, setExamSlug] = useState("");
@@ -73,11 +98,86 @@ export const AITeacherPage: React.FC<{ studentContext?: StudentContext }> = ({ s
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    if (mode === "english" && !skillsData) {
+      api.get<Record<string, any>>("/api/v1/ai-teacher/skills/hub/").then((r) => {
+        if (r.success && r.data) setSkillsData(r.data);
+      });
+    }
+  }, [mode, skillsData]);
+
+  useEffect(() => {
+    return () => {
+      if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // ignore
+        }
+      }
+    };
+  }, []);
+
   const profileLine = [
     studentContext?.class_or_board,
     studentContext?.selected_exam,
     studentContext?.selected_subjects?.length ? `Subjects: ${studentContext.selected_subjects.join(", ")}` : "",
   ].filter(Boolean).join(" | ");
+
+  const speak = (text: string, forcedLang?: string) => {
+    if (!("speechSynthesis" in window)) return;
+    const clean = cleanTextForSpeech(text);
+    if (!clean) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(clean);
+    u.lang = forcedLang || (language === "hi" ? "hi-IN" : "en-IN");
+    u.rate = 0.96;
+    window.speechSynthesis.speak(u);
+  };
+
+  const stopAudio = () => {
+    if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+  };
+
+  const startBrowserMic = (langTag: string, onSpoken: (transcript: string) => void) => {
+    const win = window as any;
+    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setVoiceNotice("Is browser me direct Voice Mic supported nahi hai. Chrome/Edge ya Android App use karein.");
+      return;
+    }
+    stopAudio();
+    setVoiceNotice("");
+    try {
+      const rec = new SpeechRec();
+      recognitionRef.current = rec;
+      rec.lang = langTag;
+      rec.interimResults = false;
+      rec.maxAlternatives = 1;
+      setIsListening(true);
+      rec.onresult = (event: any) => {
+        const transcript = String(event?.results?.[0]?.[0]?.transcript || "").trim();
+        setIsListening(false);
+        if (transcript) {
+          onSpoken(transcript);
+        } else {
+          setVoiceNotice("Aawaz clear nahi aayi — Mic dabakar phir se bolein.");
+        }
+      };
+      rec.onerror = () => {
+        setIsListening(false);
+        setVoiceNotice("Mic permission allow karein aur dobara bolein.");
+      };
+      rec.onend = () => {
+        setIsListening(false);
+      };
+      rec.start();
+    } catch {
+      setIsListening(false);
+      setVoiceNotice("Mic start nahi ho paya — browser mic permission check karein.");
+    }
+  };
 
   const sendTutorPrompt = async (customPrompt?: string) => {
     const raw = (customPrompt ?? prompt).trim();
@@ -101,17 +201,21 @@ export const AITeacherPage: React.FC<{ studentContext?: StudentContext }> = ({ s
         use_rag: true,
       });
       if (r.success && r.data) {
+        const answerText = String(r.data.answer || "No response text returned.");
         if (r.data.conversation_id) setConversationId(r.data.conversation_id);
         setMessages((prev) => [
           ...prev,
           {
             role: "assistant",
-            content: String(r.data.answer || "No response text returned."),
+            content: answerText,
             model_name: r.data.model_name,
             is_simulated: Boolean(r.data.is_simulated),
             citations: Array.isArray(r.data.citations) ? r.data.citations : [],
           },
         ]);
+        if (autoSpeak) {
+          speak(answerText, language === "hi" ? "hi-IN" : "en-IN");
+        }
       } else {
         setChatError(r.error?.message || "AI Teacher response nahi mil paya.");
       }
@@ -119,6 +223,63 @@ export const AITeacherPage: React.FC<{ studentContext?: StudentContext }> = ({ s
       setChatError("AI Teacher backend se connect nahi ho paya.");
     } finally {
       setChatBusy(false);
+    }
+  };
+
+  const runSpeakingPractice = async (rawSentence: string) => {
+    const sent = rawSentence.trim();
+    if (!sent || speakBusy) return;
+    const roleplays: any[] = skillsData?.speaking_roleplays || [];
+    const activeRp = roleplays.find((rp) => rp.id === speakScenario);
+    setSpeakLog((prev) => [...prev, { who: "you", text: sent }]);
+    setSpeakInput("");
+    setSpeakBusy(true);
+    try {
+      const r = await api.post<any>("/api/v1/ai-teacher/skills/speaking-partner/", {
+        sentence: sent,
+        topic: activeRp?.title || "Daily Conversation",
+        scenario: speakScenario,
+        preferred_language: language,
+      });
+      if (r.success && r.data) {
+        const fullText = String(r.data.partner_reply || r.data.ai_reply || "Great effort!");
+        const voiceText = String(r.data.ai_reply || r.data.corrected_english || fullText);
+        setSpeakLog((prev) => [...prev, { who: "ai", text: fullText, speakable: voiceText }]);
+        if (typeof r.data.confidence_score === "number") {
+          setSpeakConfidence({
+            score: r.data.confidence_score,
+            level: String(r.data.confidence_level || "Good"),
+          });
+        }
+        if (autoSpeak) speak(voiceText, "en-IN");
+      } else {
+        setVoiceNotice(r.error?.message || "Speaking Coach reply nahi mil paya.");
+      }
+    } catch {
+      setVoiceNotice("Speaking Coach server se connect nahi ho paya.");
+    } finally {
+      setSpeakBusy(false);
+    }
+  };
+
+  const checkListenRepeat = async (lesson: any, spokenText: string) => {
+    setSpeakBusy(true);
+    try {
+      const r = await api.post<any>("/api/v1/ai-teacher/skills/speaking-partner/", {
+        sentence: spokenText,
+        topic: lesson.title || "Listen & Repeat",
+        scenario: "listen_repeat",
+        target_sentence: lesson.english,
+        preferred_language: language,
+      });
+      if (r.success && r.data) {
+        const score = Number(r.data.match_accuracy_pct ?? r.data.confidence_score ?? 0);
+        const fb = String(r.data.hindi_feedback || "Achha prayas!");
+        setLessonScores((prev) => ({ ...prev, [lesson.id]: { score, spoken: spokenText, feedback: fb } }));
+        if (autoSpeak && r.data.ai_reply) speak(String(r.data.ai_reply), "en-IN");
+      }
+    } finally {
+      setSpeakBusy(false);
     }
   };
 
@@ -173,15 +334,6 @@ export const AITeacherPage: React.FC<{ studentContext?: StudentContext }> = ({ s
     }
   };
 
-  const speak = (text: string) => {
-    if ("speechSynthesis" in window) {
-      window.speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.lang = language === "hi" ? "hi-IN" : "en-IN";
-      window.speechSynthesis.speak(u);
-    }
-  };
-
   const explanationText = answerResult ? getExplanationText(answerResult.explanation) : "";
   const activeGoalLabel = studentContext?.class_or_board || studentContext?.selected_exam || "apni class";
 
@@ -190,12 +342,15 @@ export const AITeacherPage: React.FC<{ studentContext?: StudentContext }> = ({ s
       <div className="sv-card">
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
           <SectionHeader
-            title="STUDYVERSE AI Teacher"
-            subtitle={profileLine ? `Personalized for: ${profileLine}` : "Set your Class / Board / Exam in Dashboard or Settings for personalized teaching"}
+            title="STUDYVERSE AI Teacher & Voice Coach"
+            subtitle={profileLine ? `Personalized for: ${profileLine}` : "Bolkar ya likhkar poochein — AI bolkar samjhayega"}
           />
-          <div style={{ display: "flex", gap: 8 }}>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <button className={`sv-btn sv-btn-sm ${mode === "tutor" ? "sv-btn-primary" : ""}`} onClick={() => setMode("tutor")}>
-              Personal AI Tutor (Live)
+              Personal AI Tutor (Voice + Live)
+            </button>
+            <button className={`sv-btn sv-btn-sm ${mode === "english" ? "sv-btn-primary" : ""}`} onClick={() => setMode("english")}>
+              Voice English Coach
             </button>
             <button className={`sv-btn sv-btn-sm ${mode === "quiz" ? "sv-btn-primary" : ""}`} onClick={() => setMode("quiz")}>
               Verified Quiz Session
@@ -218,12 +373,19 @@ export const AITeacherPage: React.FC<{ studentContext?: StudentContext }> = ({ s
               <option value="advanced">Advanced</option>
             </select>
           </div>
-          {mode === "tutor" ? (
-            <div style={{ display: "flex", alignItems: "end" }}>
-              <label style={{ display: "flex", gap: 8, alignItems: "center", fontSize: 13, cursor: "pointer", paddingBottom: 8 }}>
-                <input type="checkbox" checked={allowLiveSearch} onChange={(e) => setAllowLiveSearch(e.target.checked)} />
-                Use Live Web Search + RAG
+          {mode !== "quiz" ? (
+            <div style={{ display: "flex", alignItems: "end", gap: 12, flexWrap: "wrap", paddingBottom: 6 }}>
+              <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, cursor: "pointer" }}>
+                <input type="checkbox" checked={autoSpeak} onChange={(e) => { setAutoSpeak(e.target.checked); if (!e.target.checked) stopAudio(); }} />
+                AI Bolkar Samjhaye
               </label>
+              {mode === "tutor" && (
+                <label style={{ display: "flex", gap: 6, alignItems: "center", fontSize: 13, cursor: "pointer" }}>
+                  <input type="checkbox" checked={allowLiveSearch} onChange={(e) => setAllowLiveSearch(e.target.checked)} />
+                  Live Web + RAG
+                </label>
+              )}
+              <button type="button" className="sv-btn sv-btn-sm" onClick={stopAudio}>Stop Audio</button>
             </div>
           ) : (
             <div>
@@ -232,6 +394,7 @@ export const AITeacherPage: React.FC<{ studentContext?: StudentContext }> = ({ s
             </div>
           )}
         </div>
+        {voiceNotice && <div className="sv-alert sv-alert-info" style={{ marginTop: 10 }}>{voiceNotice}</div>}
       </div>
 
       {mode === "tutor" && (
@@ -247,7 +410,7 @@ export const AITeacherPage: React.FC<{ studentContext?: StudentContext }> = ({ s
               </button>
             ))}
             {conversationId && (
-              <button className="sv-btn sv-btn-sm" onClick={() => { setConversationId(undefined); setMessages([]); }}>
+              <button className="sv-btn sv-btn-sm" onClick={() => { setConversationId(undefined); setMessages([]); stopAudio(); }}>
                 New Chat
               </button>
             )}
@@ -260,7 +423,7 @@ export const AITeacherPage: React.FC<{ studentContext?: StudentContext }> = ({ s
               <EmptyState
                 icon={<IconSparkles size={24} />}
                 title={`Ask your AI Teacher for ${activeGoalLabel}`}
-                description="Live AI + Web Search + RAG enabled. Note: agar Admin Panel me abhi koi real AI API key (Gemini/OpenAI/etc.) save nahi ki hai, to backend honestly fallback/simulated notice dikhayega."
+                description="Mic button dabakar seedha bolkar sawaal poochein ya niche type karein — AI Teacher Hindi/English me bolkar samjhayega."
               />
             ) : (
               messages.map((m, i) => (
@@ -308,11 +471,20 @@ export const AITeacherPage: React.FC<{ studentContext?: StudentContext }> = ({ s
               e.preventDefault();
               void sendTutorPrompt();
             }}
-            style={{ display: "flex", gap: 8 }}
+            style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
           >
+            <button
+              type="button"
+              className="sv-btn sv-btn-teal"
+              disabled={chatBusy || isListening}
+              onClick={() => startBrowserMic(language === "hi" ? "hi-IN" : "en-IN", (spoken) => void sendTutorPrompt(spoken))}
+            >
+              {isListening ? "Sun raha hai..." : "Bolkar Poochein (Mic)"}
+            </button>
             <input
               className="sv-input"
-              placeholder={`Apna sawaal ya chapter likhein (${activeGoalLabel})...`}
+              style={{ flex: 1, minWidth: 200 }}
+              placeholder={`Bolkar ya likhkar sawaal poochein (${activeGoalLabel})...`}
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
             />
@@ -320,6 +492,121 @@ export const AITeacherPage: React.FC<{ studentContext?: StudentContext }> = ({ s
               {chatBusy ? "Thinking…" : "Ask AI"}
             </button>
           </form>
+        </div>
+      )}
+
+      {mode === "english" && (
+        <div className="sv-grid" style={{ gap: 16 }}>
+          <div className="sv-card sv-grid" style={{ gap: 12 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+              <div>
+                <h3 style={{ margin: 0 }}>Voice-First AI English Speaking Coach</h3>
+                <p style={{ margin: "4px 0 0", fontSize: 13, color: "var(--sv-text-muted)" }}>
+                  Roleplay chunein, Mic dabayein aur bina jhijhak English bolein — AI grammar sudharega aur bolkar jawab dega.
+                </p>
+              </div>
+              {speakConfidence && (
+                <div className="sv-badge sv-badge-primary" style={{ fontSize: 13, padding: "6px 12px" }}>
+                  Confidence: {speakConfidence.score}% ({speakConfidence.level})
+                </div>
+              )}
+            </div>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+              {(skillsData?.speaking_roleplays || []).map((rp: any) => (
+                <button
+                  key={rp.id}
+                  className={`sv-btn sv-btn-sm ${speakScenario === rp.id ? "sv-btn-primary" : ""}`}
+                  onClick={() => {
+                    setSpeakScenario(rp.id);
+                    setSpeakLog([{ who: "ai", text: `${rp.title}\n${rp.ai_starter}\nHint: ${rp.hindi_hint}`, speakable: rp.ai_starter }]);
+                    if (autoSpeak) speak(rp.ai_starter, "en-IN");
+                  }}
+                >
+                  {rp.title}
+                </button>
+              ))}
+            </div>
+
+            <div className="sv-grid" style={{ gap: 8 }}>
+              {speakLog.map((item, idx) => (
+                <div
+                  key={idx}
+                  className="sv-card-subtle"
+                  style={{ borderLeft: item.who === "you" ? "4px solid #2563EB" : "4px solid #16A34A" }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <strong>{item.who === "you" ? "You (Spoken)" : "AI English Coach"}</strong>
+                    {item.who === "ai" && (
+                      <button className="sv-btn sv-btn-sm" onClick={() => speak(item.speakable || item.text, "en-IN")}>
+                        <IconVolume size={13} /> Listen
+                      </button>
+                    )}
+                  </div>
+                  <div style={{ whiteSpace: "pre-wrap", marginTop: 4, fontSize: 14 }}>{item.text}</div>
+                </div>
+              ))}
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runSpeakingPractice(speakInput);
+              }}
+              style={{ display: "flex", gap: 8, flexWrap: "wrap" }}
+            >
+              <button
+                type="button"
+                className="sv-btn sv-btn-teal"
+                disabled={speakBusy || isListening}
+                onClick={() => startBrowserMic("en-IN", (spoken) => void runSpeakingPractice(spoken))}
+              >
+                {isListening ? "Sun raha hai... Bolein" : "Tap Mic — Bolkar English Practice"}
+              </button>
+              <input
+                className="sv-input"
+                style={{ flex: 1, minWidth: 200 }}
+                placeholder="Ya English sentence likhein (e.g. I am prepare for Bihar Police exam)"
+                value={speakInput}
+                onChange={(e) => setSpeakInput(e.target.value)}
+              />
+              <button className="sv-btn sv-btn-primary" type="submit" disabled={speakBusy || !speakInput.trim()}>
+                {speakBusy ? "Checking..." : "Practice"}
+              </button>
+            </form>
+          </div>
+
+          <div className="sv-card sv-grid" style={{ gap: 10 }}>
+            <h3 style={{ margin: 0 }}>Listen & Repeat (Hindi to English Voice Practice)</h3>
+            {(skillsData?.hindi_to_english || []).map((l: any) => {
+              const sc = lessonScores[l.id];
+              return (
+                <div key={l.id} className="sv-card-subtle">
+                  <strong>{l.title} ({l.level})</strong>
+                  <div style={{ fontSize: 13, marginTop: 4 }}>Hindi: {l.hindi}</div>
+                  <div style={{ fontSize: 14, fontWeight: 700, color: "#15803D", marginTop: 4 }}>English: {l.english}</div>
+                  <div style={{ fontSize: 12, color: "var(--sv-text-muted)", marginTop: 2 }}>Tip: {l.grammar_tip}</div>
+                  <div style={{ display: "flex", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                    <button className="sv-btn sv-btn-sm" onClick={() => speak(l.english, "en-IN")}>
+                      <IconVolume size={13} /> Sunen (Listen)
+                    </button>
+                    <button
+                      className="sv-btn sv-btn-sm sv-btn-teal"
+                      disabled={isListening || speakBusy}
+                      onClick={() => startBrowserMic("en-IN", (spoken) => void checkListenRepeat(l, spoken))}
+                    >
+                      {isListening ? "Sun raha hai..." : "Bolkar Check Karein (Match %)"}
+                    </button>
+                  </div>
+                  {sc && (
+                    <div className="sv-alert sv-alert-success" style={{ marginTop: 8 }}>
+                      <strong>Match: {sc.score}%</strong> | Aapne bola: "{sc.spoken}" — {sc.feedback}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -366,7 +653,7 @@ export const AITeacherPage: React.FC<{ studentContext?: StudentContext }> = ({ s
 
           {answerResult && (
             <div className="sv-card">
-              <h3>{answerResult.explanation?.is_correct ? "Correct! 🎉" : "Let's understand the mistake"}</h3>
+              <h3>{answerResult.explanation?.is_correct ? "Correct!" : "Let's understand the mistake"}</h3>
               <p style={{ whiteSpace: "pre-wrap", lineHeight: 1.6 }}>{explanationText}</p>
               <p style={{ fontSize: 13, color: "var(--sv-text-muted)" }}>
                 Learning outcome: {answerResult.explanation?.learning_outcome || answerResult.learning_outcome || "Recorded"} · {answerResult.answered_count}/{answerResult.total_questions}
@@ -380,7 +667,7 @@ export const AITeacherPage: React.FC<{ studentContext?: StudentContext }> = ({ s
 
           {!question && !sessionId && (
             <div className="sv-card">
-              <EmptyState icon={<IconSparkles size={24} />} title="Start a verified quiz session" description="Uses published syllabus-valid questions from the database. If no questions are published yet for this exam, switch to 'Personal AI Tutor (Live)' mode above." />
+              <EmptyState icon={<IconSparkles size={24} />} title="Start a verified quiz session" description="Uses published syllabus-valid questions from the database. If no questions are published yet for this exam, switch to 'Personal AI Tutor' mode above." />
             </div>
           )}
         </>

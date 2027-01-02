@@ -383,6 +383,83 @@ export const AdminControlCenter: React.FC = () => {
   const [bannerMsg, setBannerMsg] = useState("");
   const [uploadingPdf, setUploadingPdf] = useState(false);
   const [uploadingBannerImg, setUploadingBannerImg] = useState(false);
+  const [autopilotRunning, setAutopilotRunning] = useState(false);
+  const [autopilotMode, setAutopilotMode] = useState<"auto" | "draft">("auto");
+  const [autopilotNotify, setAutopilotNotify] = useState(true);
+  const [autopilotResult, setAutopilotResult] = useState<Record<string, any> | null>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMsg, setBackupMsg] = useState("");
+
+  const runAiExamAutopilot = async () => {
+    setAutopilotRunning(true);
+    setCaMsg("AI Auto-Pilot official govt portals (PIB, UPSC, BPSC, SSC, NTA, CBSE) check kar raha hai...");
+    try {
+      const res = await api.post<Record<string, any>>("/api/v1/admin-center/all-india/ai-autopilot-run/", {
+        auto_publish: autopilotMode === "auto",
+        notify_students: autopilotNotify,
+      });
+      if (res.success && res.data) {
+        setAutopilotResult(res.data);
+        setCaMsg(
+          `AI Auto-Pilot Complete: ${res.data.sources_checked ?? 0} portals checked, ${res.data.new_articles_added ?? 0} new notices added, ${res.data.student_notifications_sent ?? 0} student alerts sent!`
+        );
+        void loadAdminCurrentAffairs();
+      } else {
+        setCaMsg(res.error?.message || "AI Auto-Pilot sync failed.");
+      }
+    } finally {
+      setAutopilotRunning(false);
+    }
+  };
+
+  const downloadFullBackup = async () => {
+    setBackupBusy(true);
+    setBackupMsg("");
+    try {
+      const res = await api.get<Record<string, any>>("/api/v1/admin-center/all-india/backup-export/");
+      if (!res.success || !res.data) {
+        setBackupMsg(res.error?.message || "Backup download failed.");
+        return;
+      }
+      const blob = new Blob([JSON.stringify(res.data, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `studyverse_backup_${new Date().toISOString().slice(0, 10)}.json`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      const c = res.data.counts || {};
+      setBackupMsg(`Backup downloaded! PDFs: ${c.pdfs ?? 0}, Notices: ${c.current_affairs ?? 0}, Banners: ${c.banners ?? 0}, Questions: ${c.important_questions ?? 0}`);
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const restoreBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBackupBusy(true);
+    setBackupMsg("Backup file restore ho rahi hai...");
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const res = await api.post<Record<string, any>>("/api/v1/admin-center/all-india/backup-restore/", { backup: parsed });
+      if (res.success && res.data?.restored) {
+        const r = res.data.restored;
+        setBackupMsg(`Backup Restored! PDFs: +${r.pdfs ?? 0}, Notices: +${r.current_affairs ?? 0}, Banners: +${r.banners ?? 0}, Questions: +${r.important_questions ?? 0}`);
+        void loadAllIndiaSummary();
+      } else {
+        setBackupMsg(res.error?.message || "Restore failed.");
+      }
+    } catch {
+      setBackupMsg("Invalid JSON backup file.");
+    } finally {
+      setBackupBusy(false);
+      e.target.value = "";
+    }
+  };
 
   const handlePdfFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -433,7 +510,7 @@ export const AdminControlCenter: React.FC = () => {
       const res = await api.post<Record<string, any>>("/api/v1/admin-center/all-india/seed-catalog/", {});
       if (res.success) {
         const t = res.data?.totals || {};
-        setSeedCatalogMsg(`All-India Catalog Live! Categories: ${t.categories ?? 0}, Exams/Classes: ${t.exams ?? 0}, Subjects: ${t.subjects ?? 0}, Topics: ${t.topics ?? 0}`);
+        setSeedCatalogMsg(`All-India Catalog Live! Categories: ${t.categories ?? 0}, Exams/Classes: ${t.exams ?? 0}, Subjects: ${t.subjects ?? 0}, Topics: ${t.topics ?? 0}, Official Govt PDFs: ${t.official_pdfs ?? 0}`);
         void loadAllIndiaSummary();
         api.get<Record<string, any>>("/api/v1/exam-intelligence/exams/").then((r) => { if (r.success) setExamRows(r.data.exams || []); });
       } else {
@@ -1046,7 +1123,7 @@ export const AdminControlCenter: React.FC = () => {
                   <strong>All-India 12-Language &amp; Student-Gap Upgrade Control Hub</strong>
                   <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                     <button className="sv-btn sv-btn-sm sv-btn-primary" disabled={seedingCatalog} onClick={() => void seedFullAllIndiaCatalog()}>
-                      {seedingCatalog ? "Seeding All-India Catalog..." : "1-Click Seed Classes 1–12, Boards, 21+ Exams & Topics"}
+                      {seedingCatalog ? "Seeding All-India Catalog..." : "1-Click Seed Classes 1–12, Exams & 42 Official Govt PDFs"}
                     </button>
                     <button className="sv-btn sv-btn-sm" onClick={() => void loadAllIndiaSummary()}>Refresh Live Metrics</button>
                   </div>
@@ -1076,6 +1153,24 @@ export const AdminControlCenter: React.FC = () => {
                         ))}
                       </div>
                     </div>
+                    <div className="sv-card-subtle sv-grid" style={{ padding: 14, gap: 10 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                        <div>
+                          <strong>1-Click Full Backup &amp; Restore Vault (PDFs, Notices, Banners, Questions, Exams)</strong>
+                          <div style={{ fontSize: 12, opacity: 0.8 }}>Apna poora content 1 click me JSON backup me download karein aur zaroorat par turant restore karein — zero data loss!</div>
+                        </div>
+                        <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                          <button className="sv-btn sv-btn-sm sv-btn-primary" disabled={backupBusy} onClick={() => void downloadFullBackup()}>
+                            {backupBusy ? "Working..." : "Download Full Backup (JSON)"}
+                          </button>
+                          <label className="sv-btn sv-btn-sm" style={{ cursor: "pointer" }}>
+                            Restore Backup (JSON)
+                            <input type="file" accept="application/json,.json" style={{ display: "none" }} disabled={backupBusy} onChange={(e) => void restoreBackupFile(e)} />
+                          </label>
+                        </div>
+                      </div>
+                      {backupMsg && <div className="sv-alert sv-alert-info">{backupMsg}</div>}
+                    </div>
                     <div className="sv-card-subtle" style={{ padding: 14 }}>
                       <strong>12 All-India Languages Enabled</strong>
                       <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
@@ -1092,6 +1187,32 @@ export const AdminControlCenter: React.FC = () => {
             )}
             {section === "current_affairs_admin" && (
               <div className="sv-grid" style={{ gap: 16 }}>
+                <div className="sv-card-subtle sv-grid" style={{ gap: 10, padding: 14, border: "1px solid var(--sv-primary)" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                    <div>
+                      <strong>A-to-Z AI Exam Notice Auto-Pilot (PIB, UPSC, BPSC, SSC, NTA, CBSE)</strong>
+                      <div style={{ fontSize: 12, opacity: 0.8 }}>AI khud official sarkari portals check karega, duplicate hata kar Hindi/English summary banayega, publish karega aur sabhi students ko notification bhejega.</div>
+                    </div>
+                    <button className="sv-btn sv-btn-primary" disabled={autopilotRunning} onClick={() => void runAiExamAutopilot()}>
+                      {autopilotRunning ? "AI Checking Official Portals..." : "Run AI Auto-Sync Now"}
+                    </button>
+                  </div>
+                  <div style={{ display: "flex", gap: 12, flexWrap: "wrap", alignItems: "center" }}>
+                    <select className="sv-select" style={{ maxWidth: 260 }} value={autopilotMode} onChange={(e) => setAutopilotMode(e.target.value as "auto" | "draft")}>
+                      <option value="auto">Mode: Full Autopilot (Auto-Publish Live)</option>
+                      <option value="draft">Mode: Review First (Save as Draft)</option>
+                    </select>
+                    <label style={{ fontSize: 13, display: "flex", alignItems: "center", gap: 6 }}>
+                      <input type="checkbox" checked={autopilotNotify} onChange={(e) => setAutopilotNotify(e.target.checked)} />
+                      Auto-Send Student Notification Bell Alert
+                    </label>
+                  </div>
+                  {autopilotResult && (
+                    <div style={{ fontSize: 12.5, opacity: 0.9 }}>
+                      Checked: <strong>{String(autopilotResult.sources_checked ?? 0)}</strong> · Discovered: <strong>{String(autopilotResult.discovered_count ?? 0)}</strong> · New Added: <strong>{String(autopilotResult.new_articles_added ?? 0)}</strong> · Duplicates Skipped: <strong>{String(autopilotResult.skipped_duplicates ?? 0)}</strong> · Alerts Sent: <strong>{String(autopilotResult.student_notifications_sent ?? 0)}</strong>
+                    </div>
+                  )}
+                </div>
                 <form className="sv-card-subtle sv-grid" style={{ gap: 10, padding: 14 }} onSubmit={(e) => void createCurrentAffairs(e)}>
                   <strong>Publish Daily Current Affairs / Official Govt Exam Update</strong>
                   <input className="sv-input" placeholder="Headline / Exam Alert Title (e.g. BPSC 71st Prelims Admit Card Out)" value={caForm.title} onChange={(e) => setCaForm((f) => ({ ...f, title: e.target.value }))} required />

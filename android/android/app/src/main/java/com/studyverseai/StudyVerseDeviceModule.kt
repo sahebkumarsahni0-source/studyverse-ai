@@ -12,6 +12,8 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.provider.MediaStore
+import android.speech.RecognizerIntent
+import android.speech.tts.TextToSpeech
 import android.util.Base64
 import com.facebook.react.bridge.Arguments
 import com.facebook.react.bridge.BaseActivityEventListener
@@ -20,6 +22,7 @@ import com.facebook.react.bridge.ReactApplicationContext
 import com.facebook.react.bridge.ReactContextBaseJavaModule
 import com.facebook.react.bridge.ReactMethod
 import java.io.ByteArrayOutputStream
+import java.util.Locale
 
 class StudyVerseDeviceModule(private val reactCtx: ReactApplicationContext) :
     ReactContextBaseJavaModule(reactCtx) {
@@ -30,13 +33,46 @@ class StudyVerseDeviceModule(private val reactCtx: ReactApplicationContext) :
         private const val CHANNEL_NAME = "STUDYVERSE AI Study Alerts"
         private const val REQ_CAMERA_DOUBT = 4101
         private const val REQ_GALLERY_DOUBT = 4102
+        private const val REQ_VOICE_INPUT = 4103
         private const val MAX_IMAGE_DIM = 1024
     }
 
     private var pendingPhotoPromise: Promise? = null
+    private var pendingVoicePromise: Promise? = null
+    private var pendingVoiceLang: String = "en-IN"
+
+    private var tts: TextToSpeech? = null
+    private var ttsReady: Boolean = false
+    private var queuedSpeechText: String? = null
+    private var queuedSpeechLang: String = "hi-IN"
 
     private val activityListener = object : BaseActivityEventListener() {
         override fun onActivityResult(activity: Activity?, requestCode: Int, resultCode: Int, data: Intent?) {
+            if (requestCode == REQ_VOICE_INPUT) {
+                val vPromise = pendingVoicePromise ?: return
+                pendingVoicePromise = null
+                if (resultCode != Activity.RESULT_OK || data == null) {
+                    vPromise.resolve(null)
+                    return
+                }
+                try {
+                    val matches = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                    val spoken = matches?.firstOrNull()?.trim()
+                    if (spoken.isNullOrEmpty()) {
+                        vPromise.resolve(null)
+                        return
+                    }
+                    val res = Arguments.createMap().apply {
+                        putString("text", spoken)
+                        putString("lang", pendingVoiceLang)
+                    }
+                    vPromise.resolve(res)
+                } catch (e: Exception) {
+                    vPromise.resolve(null)
+                }
+                return
+            }
+
             if (requestCode != REQ_CAMERA_DOUBT && requestCode != REQ_GALLERY_DOUBT) return
             val promise = pendingPhotoPromise ?: return
             pendingPhotoPromise = null
@@ -88,7 +124,61 @@ class StudyVerseDeviceModule(private val reactCtx: ReactApplicationContext) :
 
     override fun getName(): String = "StudyVerseDevice"
 
+    override fun invalidate() {
+        try {
+            tts?.stop()
+            tts?.shutdown()
+        } catch (_: Exception) {
+        }
+        tts = null
+        ttsReady = false
+        super.invalidate()
+    }
+
     private fun prefs() = reactCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    private fun resolveLocale(langTag: String): Locale {
+        val clean = langTag.trim().ifEmpty { "hi-IN" }
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                Locale.forLanguageTag(clean)
+            } else {
+                val parts = clean.split("-", "_")
+                if (parts.size >= 2) Locale(parts[0], parts[1]) else Locale(parts[0], "IN")
+            }
+        } catch (_: Exception) {
+            Locale("hi", "IN")
+        }
+    }
+
+    private fun sanitizeForSpeech(raw: String): String {
+        return raw
+            .replace(Regex("[*_#`~>]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+            .take(3500)
+    }
+
+    private fun performSpeak(text: String, langTag: String) {
+        val engine = tts ?: return
+        val clean = sanitizeForSpeech(text)
+        if (clean.isEmpty()) return
+        try {
+            val targetLocale = resolveLocale(langTag)
+            val res = engine.setLanguage(targetLocale)
+            if (res == TextToSpeech.LANG_MISSING_DATA || res == TextToSpeech.LANG_NOT_SUPPORTED) {
+                engine.setLanguage(Locale("en", "IN"))
+            }
+            engine.setSpeechRate(0.95f)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
+                engine.speak(clean, TextToSpeech.QUEUE_FLUSH, null, "sv_tts_${System.currentTimeMillis()}")
+            } else {
+                @Suppress("DEPRECATION")
+                engine.speak(clean, TextToSpeech.QUEUE_FLUSH, null)
+            }
+        } catch (_: Exception) {
+        }
+    }
 
     private fun decodeSampledBitmap(uri: Uri): Bitmap? {
         val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -137,6 +227,81 @@ class StudyVerseDeviceModule(private val reactCtx: ReactApplicationContext) :
     fun removeItem(key: String, promise: Promise) {
         try {
             prefs().edit().remove(key).apply()
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.resolve(false)
+        }
+    }
+
+    @ReactMethod
+    fun startVoiceInput(langTag: String, prompt: String, promise: Promise) {
+        val activity = currentActivity
+        if (activity == null) {
+            promise.resolve(null)
+            return
+        }
+        pendingVoicePromise?.resolve(null)
+        pendingVoicePromise = promise
+        pendingVoiceLang = langTag.trim().ifEmpty { "en-IN" }
+        try {
+            val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE, pendingVoiceLang)
+                putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, pendingVoiceLang)
+                putExtra(RecognizerIntent.EXTRA_PROMPT, prompt.ifEmpty { "Boliye — STUDYVERSE AI sun raha hai..." })
+                putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            }
+            activity.startActivityForResult(intent, REQ_VOICE_INPUT)
+        } catch (e: Exception) {
+            pendingVoicePromise = null
+            promise.resolve(null)
+        }
+    }
+
+    @ReactMethod
+    fun speakText(text: String, langTag: String, promise: Promise) {
+        try {
+            val clean = sanitizeForSpeech(text)
+            if (clean.isEmpty()) {
+                promise.resolve(false)
+                return
+            }
+            val targetLang = langTag.trim().ifEmpty { "hi-IN" }
+            if (tts == null) {
+                queuedSpeechText = clean
+                queuedSpeechLang = targetLang
+                tts = TextToSpeech(reactCtx) { status ->
+                    if (status == TextToSpeech.SUCCESS) {
+                        ttsReady = true
+                        val qText = queuedSpeechText
+                        val qLang = queuedSpeechLang
+                        queuedSpeechText = null
+                        if (!qText.isNullOrEmpty()) {
+                            performSpeak(qText, qLang)
+                        }
+                    }
+                }
+                promise.resolve(true)
+                return
+            }
+            if (!ttsReady) {
+                queuedSpeechText = clean
+                queuedSpeechLang = targetLang
+                promise.resolve(true)
+                return
+            }
+            performSpeak(clean, targetLang)
+            promise.resolve(true)
+        } catch (e: Exception) {
+            promise.resolve(false)
+        }
+    }
+
+    @ReactMethod
+    fun stopSpeaking(promise: Promise) {
+        try {
+            queuedSpeechText = null
+            tts?.stop()
             promise.resolve(true)
         } catch (e: Exception) {
             promise.resolve(false)

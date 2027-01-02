@@ -19,7 +19,7 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { getLocalPref, initAuthToken, mobileApi, pickDoubtPhoto, setLocalPref, showPhoneNotification } from "./src/api/client";
+import { API_ORIGIN, getLocalPref, initAuthToken, mobileApi, pickDoubtPhoto, saveAuthToken, setLocalPref, showPhoneNotification, speakText, startVoiceInput, stopSpeaking } from "./src/api/client";
 import { ALL_INDIA_LANGUAGES, tr } from "./src/i18n/translations";
 
 const SV_LOGO = require("./src/assets/studyverse_logo.png");
@@ -332,8 +332,14 @@ export default function App() {
   const [skillsTab, setSkillsTab] = useState<"english" | "speaking" | "grammar" | "typing" | "computer" | "interview">("english");
   const [skillsData, setSkillsData] = useState<Record<string, any> | null>(null);
   const [speakInput, setSpeakInput] = useState("");
-  const [speakLog, setSpeakLog] = useState<Array<{ who: string; text: string }>>([]);
+  const [speakLog, setSpeakLog] = useState<Array<{ who: string; text: string; speakable?: string }>>([]);
   const [speakBusy, setSpeakBusy] = useState(false);
+  const [aiAutoSpeak, setAiAutoSpeak] = useState(true);
+  const [aiListening, setAiListening] = useState(false);
+  const [speakScenario, setSpeakScenario] = useState("job_interview");
+  const [speakConfidence, setSpeakConfidence] = useState<{ score: number; level: string } | null>(null);
+  const [speakListening, setSpeakListening] = useState(false);
+  const [lessonScores, setLessonScores] = useState<Record<string, { score: number; spoken: string; feedback: string }>>({});
   const [typingInput, setTypingInput] = useState("");
   const [typingStartMs, setTypingStartMs] = useState<number | null>(null);
   const [compAnswers, setCompAnswers] = useState<Record<string, number>>({});
@@ -353,6 +359,36 @@ export default function App() {
   const [lbScope, setLbScope] = useState("india");
   const [lbScopedRows, setLbScopedRows] = useState<Array<Record<string, any>>>([]);
   const [reschedMsg, setReschedMsg] = useState("");
+
+  useEffect(() => {
+    async function handleDeepLinkUrl(url: string | null) {
+      if (!url || !url.startsWith("studyverseai://auth")) return;
+      const match = url.match(/[?&]token=([^&]+)/i);
+      const token = match ? decodeURIComponent(match[1]) : "";
+      if (!token) return;
+      await saveAuthToken(token);
+      const meRes = await mobileApi.me();
+      if (meRes.success && meRes.data?.id) {
+        setUser(meRes.data);
+        const profRes = await mobileApi.profile();
+        const p = profRes.success ? profRes.data : null;
+        setProfile(p);
+        if (p?.selected_state) setSelectedStateCode(p.selected_state);
+        setScreen(p?.selected_exam ? "home" : "exam_hub");
+      }
+    }
+    Linking.getInitialURL().then((u) => handleDeepLinkUrl(u)).catch(() => {});
+    const sub = Linking.addEventListener("url", (ev) => {
+      handleDeepLinkUrl(ev?.url || null);
+    });
+    return () => {
+      try {
+        sub.remove();
+      } catch {
+        // ignore
+      }
+    };
+  }, []);
 
   useEffect(() => {
     getLocalPref("studyverse_app_lang").then((code) => {
@@ -634,6 +670,9 @@ export default function App() {
   const [orderNotice, setOrderNotice] = useState("");
   const [reminders, setReminders] = useState<any[]>([]);
   const [phoneInput, setPhoneInput] = useState("");
+  const [otpInput, setOtpInput] = useState("");
+  const [otpSessionToken, setOtpSessionToken] = useState("");
+  const [otpBusy, setOtpBusy] = useState(false);
   const [showPhoneBox, setShowPhoneBox] = useState(false);
   const [upgradeBanner, setUpgradeBanner] = useState("");
   const [busyMsg, setBusyMsg] = useState("");
@@ -1110,16 +1149,20 @@ export default function App() {
     const res = await mobileApi.askAI(text, aiLang, aiConversationId);
     setAiLoading(false);
     if (res.success && res.data) {
+      const replyText = res.data.reply || "No response.";
       setAiConversationId(res.data.conversation_id);
       setAiMessages((prev) => [
         ...prev,
         {
           id: `a_${Date.now()}`,
           role: "assistant",
-          text: res.data.reply || "No response.",
+          text: replyText,
           meta: res.data.is_simulated ? "AI Teacher • Setup Gemini Key in Admin for Live AI" : "AI Teacher • Syllabus Scoped",
         },
       ]);
+      if (aiAutoSpeak) {
+        speakText(replyText, aiLang === "en" ? "en-IN" : "hi-IN");
+      }
     } else {
       if (res.error?.code === "UPGRADE_REQUIRED") {
         setUpgradeBanner(res.error.message || "Aaj ka Free AI quota poora ho gaya hai. ₹99/month plan se upgrade karein!");
@@ -1128,6 +1171,93 @@ export default function App() {
         ...prev,
         { id: `e_${Date.now()}`, role: "assistant", text: res.error?.message || "AI Teacher abhi connect nahi ho paya." },
       ]);
+    }
+  }
+
+  async function handleVoiceAskAI() {
+    if (aiListening || aiLoading) return;
+    stopSpeaking();
+    setAiListening(true);
+    const voiceLang = aiLang === "en" ? "en-IN" : "hi-IN";
+    const spoken = await startVoiceInput(voiceLang, "Apna sawaal boliye — AI Teacher sun raha hai...");
+    setAiListening(false);
+    if (spoken?.text) {
+      await handleSendAI(spoken.text);
+    } else if (Platform.OS === "android") {
+      ToastAndroid.show("Aawaz sunai nahi di — Mic dabakar phir se bolein.", ToastAndroid.SHORT);
+    }
+  }
+
+  async function runSpeakingPractice(rawSentence: string) {
+    const sent = rawSentence.trim();
+    if (!sent || speakBusy) return;
+    const roleplays: any[] = skillsData?.speaking_roleplays || [];
+    const activeRp = roleplays.find((r) => r.id === speakScenario);
+    setSpeakLog((p) => [...p, { who: "you", text: sent }]);
+    setSpeakInput("");
+    setSpeakBusy(true);
+    const r = await mobileApi.speakingPartner(sent, activeRp?.title || "Daily Conversation", {
+      scenario: speakScenario,
+      preferred_language: appLang,
+    });
+    setSpeakBusy(false);
+    if (r.success && r.data) {
+      const replyFull = String(r.data.partner_reply || r.data.ai_reply || "Great effort! Keep practicing.");
+      const voicePart = String(r.data.ai_reply || r.data.corrected_english || replyFull);
+      setSpeakLog((p) => [...p, { who: "ai", text: replyFull, speakable: voicePart }]);
+      if (typeof r.data.confidence_score === "number") {
+        setSpeakConfidence({
+          score: r.data.confidence_score,
+          level: String(r.data.confidence_level || "Good"),
+        });
+      }
+      if (aiAutoSpeak) {
+        speakText(voicePart, "en-IN");
+      }
+    } else if (r.error?.message && Platform.OS === "android") {
+      ToastAndroid.show(r.error.message, ToastAndroid.SHORT);
+    }
+  }
+
+  async function handleVoiceSpeakingTap() {
+    if (speakListening || speakBusy) return;
+    stopSpeaking();
+    setSpeakListening(true);
+    const spoken = await startVoiceInput("en-IN", "English me bolein — AI Coach sun raha hai...");
+    setSpeakListening(false);
+    if (spoken?.text) {
+      await runSpeakingPractice(spoken.text);
+    } else if (Platform.OS === "android") {
+      ToastAndroid.show("Aawaz capture nahi hui — dobara Mic dabayein.", ToastAndroid.SHORT);
+    }
+  }
+
+  async function handleListenRepeatLesson(lesson: any) {
+    if (speakListening || speakBusy) return;
+    stopSpeaking();
+    setSpeakListening(true);
+    const spoken = await startVoiceInput("en-IN", `Bolein: ${lesson.english}`);
+    setSpeakListening(false);
+    if (!spoken?.text) {
+      if (Platform.OS === "android") {
+        ToastAndroid.show("Boliye aur dobara try karein.", ToastAndroid.SHORT);
+      }
+      return;
+    }
+    setSpeakBusy(true);
+    const r = await mobileApi.speakingPartner(spoken.text, lesson.title || "Listen & Repeat", {
+      scenario: "listen_repeat",
+      target_sentence: lesson.english,
+      preferred_language: appLang,
+    });
+    setSpeakBusy(false);
+    if (r.success && r.data) {
+      const score = Number(r.data.match_accuracy_pct ?? r.data.confidence_score ?? 0);
+      const fb = String(r.data.hindi_feedback || "Achha prayas!");
+      setLessonScores((prev) => ({ ...prev, [lesson.id]: { score, spoken: spoken.text, feedback: fb } }));
+      if (aiAutoSpeak && r.data.ai_reply) {
+        speakText(String(r.data.ai_reply), "en-IN");
+      }
     }
   }
 
@@ -1345,8 +1475,15 @@ export default function App() {
             <TouchableOpacity
               style={styles.socialBtn}
               onPress={async () => {
-                const g = await mobileApi.googleLogin("");
-                setAuthNotice(g.error?.message || "Google Login ready.");
+                setAuthError("");
+                setAuthNotice("");
+                const cfg = await mobileApi.googleConfig();
+                if (cfg.success && cfg.data?.browser_oauth_ready) {
+                  setAuthNotice("Google Login browser me khul raha hai...");
+                  Linking.openURL(`${API_ORIGIN}/api/v1/accounts/google/start/?source=app`);
+                } else {
+                  setAuthNotice("Google Login active karne ke liye Render Environment me GOOGLE_OAUTH_CLIENT_ID aur GOOGLE_OAUTH_CLIENT_SECRET add karein.");
+                }
               }}
             >
               <Text style={styles.socialBtnText}>G  Google</Text>
@@ -1367,17 +1504,105 @@ export default function App() {
                 keyboardType="phone-pad"
                 maxLength={10}
                 value={phoneInput}
-                onChangeText={setPhoneInput}
-              />
-              <TouchableOpacity
-                style={styles.primaryBtn}
-                onPress={async () => {
-                  const r = await mobileApi.requestPhoneOtp(phoneInput);
-                  setAuthNotice(r.success ? "OTP sent!" : (r.error?.message || "Phone OTP check failed."));
+                onChangeText={(txt) => {
+                  setPhoneInput(txt);
+                  if (otpSessionToken) {
+                    setOtpSessionToken("");
+                    setOtpInput("");
+                  }
                 }}
-              >
-                <Text style={styles.primaryBtnText}>Send OTP (10-Digit Verified)</Text>
-              </TouchableOpacity>
+              />
+              {!otpSessionToken ? (
+                <TouchableOpacity
+                  style={styles.primaryBtn}
+                  disabled={otpBusy}
+                  onPress={async () => {
+                    const clean10 = phoneInput.replace(/\D/g, "").slice(-10);
+                    if (clean10.length !== 10) {
+                      setAuthError("Kripya sahi 10-digit mobile number dalein.");
+                      return;
+                    }
+                    setAuthError("");
+                    setAuthNotice("");
+                    setOtpBusy(true);
+                    const savedTrust = await getLocalPref(`sv_trust_${clean10}`);
+                    if (savedTrust) {
+                      const instant = await mobileApi.phoneInstantLogin(clean10, "android-sv-v1", savedTrust);
+                      if (instant.success && instant.data?.id) {
+                        setOtpBusy(false);
+                        setUser(instant.data);
+                        const profRes = await mobileApi.profile();
+                        const p = profRes.success ? profRes.data : null;
+                        setProfile(p);
+                        if (p?.selected_state) setSelectedStateCode(p.selected_state);
+                        setScreen(p?.selected_exam ? "home" : "exam_hub");
+                        return;
+                      }
+                    }
+                    const r = await mobileApi.requestPhoneOtp(clean10);
+                    setOtpBusy(false);
+                    if (r.success && r.data?.otp_session_token) {
+                      setOtpSessionToken(String(r.data.otp_session_token));
+                      setAuthNotice(String(r.data.message || "6-digit OTP aapke phone par bhej diya gaya hai!"));
+                    } else {
+                      setAuthError(r.error?.message || "OTP bhejne me dikkat aayi.");
+                    }
+                  }}
+                >
+                  <Text style={styles.primaryBtnText}>{otpBusy ? "Sending OTP..." : "Send OTP (SMS)"}</Text>
+                </TouchableOpacity>
+              ) : (
+                <View>
+                  <TextInput
+                    style={styles.input}
+                    placeholder="Enter 6-digit OTP"
+                    placeholderTextColor={PALETTE.muted}
+                    keyboardType="number-pad"
+                    maxLength={6}
+                    value={otpInput}
+                    onChangeText={setOtpInput}
+                  />
+                  <TouchableOpacity
+                    style={[styles.primaryBtn, { backgroundColor: "#16A34A" }]}
+                    disabled={otpBusy || otpInput.trim().length < 4}
+                    onPress={async () => {
+                      const clean10 = phoneInput.replace(/\D/g, "").slice(-10);
+                      setAuthError("");
+                      setAuthNotice("");
+                      setOtpBusy(true);
+                      const v = await mobileApi.verifyPhoneOtp(clean10, otpInput.trim(), otpSessionToken, "android-sv-v1");
+                      setOtpBusy(false);
+                      if (v.success && v.data?.id) {
+                        if (v.data.trusted_device_token) {
+                          await setLocalPref(`sv_trust_${clean10}`, String(v.data.trusted_device_token));
+                        }
+                        setOtpSessionToken("");
+                        setOtpInput("");
+                        setUser(v.data);
+                        const profRes = await mobileApi.profile();
+                        const p = profRes.success ? profRes.data : null;
+                        setProfile(p);
+                        if (p?.selected_state) setSelectedStateCode(p.selected_state);
+                        setScreen(p?.selected_exam ? "home" : "exam_hub");
+                      } else {
+                        setAuthError(v.error?.message || "Galat OTP. Dobara check karein.");
+                      }
+                    }}
+                  >
+                    <Text style={styles.primaryBtnText}>{otpBusy ? "Verifying..." : "Verify OTP & Login →"}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={{ marginTop: 8, alignItems: "center" }}
+                    onPress={() => {
+                      setOtpSessionToken("");
+                      setOtpInput("");
+                      setAuthNotice("");
+                    }}
+                  >
+                    <Text style={{ color: PALETTE.royalBright, fontWeight: "700", fontSize: 12 }}>Resend / Change Number</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
             </View>
           )}
         </ScrollView>
@@ -1918,9 +2143,21 @@ export default function App() {
       <View style={styles.subHeader}>
         <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
         <Text style={styles.subHeaderTitle}>AI Teacher</Text>
-        <TouchableOpacity onPress={() => setAiLang(aiLang === "hi" ? "en" : "hi")}>
-          <Text style={{ color: PALETTE.gold, fontWeight: "800" }}>{aiLang.toUpperCase()}</Text>
-        </TouchableOpacity>
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <TouchableOpacity
+            onPress={() => {
+              const next = !aiAutoSpeak;
+              setAiAutoSpeak(next);
+              if (!next) stopSpeaking();
+            }}
+            style={{ marginRight: 10, paddingHorizontal: 8, paddingVertical: 4, borderRadius: 8, backgroundColor: aiAutoSpeak ? "#15803D" : "#475569" }}
+          >
+            <Text style={{ color: "#FFF", fontWeight: "800", fontSize: 11 }}>{aiAutoSpeak ? "Voice: ON" : "Voice: OFF"}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity onPress={() => setAiLang(aiLang === "hi" ? "en" : "hi")}>
+            <Text style={{ color: PALETTE.gold, fontWeight: "800" }}>{aiLang.toUpperCase()}</Text>
+          </TouchableOpacity>
+        </View>
       </View>
       <ScrollView style={{ flex: 1 }} contentContainerStyle={{ padding: 16, paddingBottom: 90 }}>
         <View style={styles.aiHeroBox}>
@@ -1988,18 +2225,32 @@ export default function App() {
             <Text style={{ color: m.role === "user" ? "#FFF" : PALETTE.ink, fontSize: 14, lineHeight: 20 }}>{m.text}</Text>
             {!!m.meta && <Text style={{ color: PALETTE.muted, fontSize: 11, marginTop: 4 }}>{m.meta}</Text>}
             {m.role !== "user" && (
-              <TouchableOpacity
-                style={{ marginTop: 6, alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: "#E0E7FF" }}
-                onPress={() =>
-                  saveToOfflineVault({
-                    item_type: "doubt",
-                    title: m.text.slice(0, 60) || "AI Teacher Solution",
-                    content_text: m.text,
-                  })
-                }
-              >
-                <Text style={{ color: "#3730A3", fontSize: 11, fontWeight: "800" }}>Save to Offline Vault</Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: "row", flexWrap: "wrap", marginTop: 6 }}>
+                <TouchableOpacity
+                  style={{ marginRight: 8, marginBottom: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: "#DCFCE7" }}
+                  onPress={() => speakText(m.text, aiLang === "en" ? "en-IN" : "hi-IN")}
+                >
+                  <Text style={{ color: "#166534", fontSize: 11, fontWeight: "800" }}>Sunen (Listen)</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={{ marginRight: 8, marginBottom: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: "#FEE2E2" }}
+                  onPress={() => stopSpeaking()}
+                >
+                  <Text style={{ color: "#991B1B", fontSize: 11, fontWeight: "800" }}>Stop</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={{ marginBottom: 4, paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: "#E0E7FF" }}
+                  onPress={() =>
+                    saveToOfflineVault({
+                      item_type: "doubt",
+                      title: m.text.slice(0, 60) || "AI Teacher Solution",
+                      content_text: m.text,
+                    })
+                  }
+                >
+                  <Text style={{ color: "#3730A3", fontSize: 11, fontWeight: "800" }}>Save Offline</Text>
+                </TouchableOpacity>
+              </View>
             )}
           </View>
         ))}
@@ -2016,9 +2267,16 @@ export default function App() {
       </ScrollView>
 
       <View style={styles.chatInputBar}>
+        <TouchableOpacity
+          style={[styles.chatSendBtn, { backgroundColor: aiListening ? "#DC2626" : "#16A34A", marginRight: 8, paddingHorizontal: 12, width: "auto" }]}
+          onPress={() => handleVoiceAskAI()}
+          disabled={aiListening || aiLoading}
+        >
+          <Text style={{ color: "#FFF", fontWeight: "900", fontSize: 12 }}>{aiListening ? "Sun raha..." : "Mic"}</Text>
+        </TouchableOpacity>
         <TextInput
           style={styles.chatInput}
-          placeholder="Type your question..."
+          placeholder="Bolkar ya likhkar sawaal poochein..."
           placeholderTextColor={PALETTE.muted}
           value={aiInput}
           onChangeText={setAiInput}
@@ -2552,6 +2810,25 @@ export default function App() {
             {!!plan?.generation_reason && (
               <Text style={styles.plannerHeroNote}>{plan.generation_reason}</Text>
             )}
+          </View>
+
+          <View style={[styles.card, { marginTop: 12, marginBottom: 4, backgroundColor: "#EFF6FF", borderColor: "#BFDBFE" }]}>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+              <View style={{ flex: 1, marginRight: 10 }}>
+                <Text style={{ fontWeight: "900", color: PALETTE.royalDeep, fontSize: 13 }}>Chhoota Hua Kaam Auto-Adjust</Text>
+                <Text style={{ fontSize: 11.5, color: PALETTE.muted, marginTop: 2 }}>Missed study tasks ko 1 tap me kal ke timetable me shift karein.</Text>
+              </View>
+              <TouchableOpacity
+                style={[styles.primaryBtn, { width: "auto", paddingHorizontal: 14, paddingVertical: 9 }]}
+                onPress={async () => {
+                  const r = await mobileApi.plannerAutoReschedule();
+                  if (r.success && r.data) setReschedMsg(String(r.data.message || "Adjusted!"));
+                }}
+              >
+                <Text style={{ color: "#FFF", fontWeight: "900", fontSize: 11.5 }}>Auto-Adjust</Text>
+              </TouchableOpacity>
+            </View>
+            {!!reschedMsg && <Text style={{ color: "#15803D", fontSize: 12, marginTop: 6, fontWeight: "700" }}>{reschedMsg}</Text>}
           </View>
 
           <Text style={[styles.secTitle, { marginTop: 14, marginBottom: 10 }]}>
@@ -3324,24 +3601,6 @@ export default function App() {
         <View style={{ width: 24 }} />
       </View>
       <View style={styles.bodyPad}>
-        <View style={[styles.card, { marginBottom: 10, backgroundColor: "#EFF6FF", borderColor: "#BFDBFE" }]}>
-          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
-            <View style={{ flex: 1, marginRight: 8 }}>
-              <Text style={{ fontWeight: "900", color: PALETTE.royalDeep, fontSize: 13 }}>Chhoota Hua Kaam Auto-Adjust</Text>
-              <Text style={{ fontSize: 11.5, color: PALETTE.muted }}>Missed study tasks ko 1 tap me kal ke timetable me shift karein.</Text>
-            </View>
-            <TouchableOpacity
-              style={[styles.primaryBtn, { paddingHorizontal: 12, paddingVertical: 8 }]}
-              onPress={async () => {
-                const r = await mobileApi.plannerAutoReschedule();
-                if (r.success && r.data) setReschedMsg(String(r.data.message || "Adjusted!"));
-              }}
-            >
-              <Text style={{ color: "#FFF", fontWeight: "900", fontSize: 11.5 }}>Auto-Adjust</Text>
-            </TouchableOpacity>
-          </View>
-          {!!reschedMsg && <Text style={{ color: "#15803D", fontSize: 12, marginTop: 6, fontWeight: "700" }}>{reschedMsg}</Text>}
-        </View>
         <View style={[styles.card, { backgroundColor: PALETTE.royalDeep, borderColor: PALETTE.gold }]}>
           <Text style={{ color: PALETTE.gold, fontWeight: "900", fontSize: 13 }}>ACTIVE PLAN</Text>
           <Text style={{ color: "#FFF", fontSize: 22, fontWeight: "900", marginTop: 4 }}>
@@ -3713,50 +3972,138 @@ export default function App() {
             ))}
           </ScrollView>
 
-          {skillsTab === "english" && (skillsData?.hindi_to_english || []).map((l: any) => (
-            <View key={l.id} style={[styles.card, { marginBottom: 10 }]}>
-              <Text style={{ fontWeight: "900", color: PALETTE.royalDeep, fontSize: 14 }}>{l.title} ({l.level})</Text>
-              <Text style={{ color: PALETTE.ink, marginTop: 6, fontSize: 13 }}>Hindi: {l.hindi}</Text>
-              <Text style={{ color: "#15803D", fontWeight: "800", marginTop: 4, fontSize: 13.5 }}>English: {l.english}</Text>
-              <Text style={{ color: PALETTE.muted, marginTop: 4, fontSize: 12 }}>Tip: {l.grammar_tip}</Text>
-            </View>
-          ))}
+          {skillsTab === "english" && (skillsData?.hindi_to_english || []).map((l: any) => {
+            const sc = lessonScores[l.id];
+            return (
+              <View key={l.id} style={[styles.card, { marginBottom: 10 }]}>
+                <Text style={{ fontWeight: "900", color: PALETTE.royalDeep, fontSize: 14 }}>{l.title} ({l.level})</Text>
+                <Text style={{ color: PALETTE.ink, marginTop: 6, fontSize: 13 }}>Hindi: {l.hindi}</Text>
+                <Text style={{ color: "#15803D", fontWeight: "800", marginTop: 4, fontSize: 13.5 }}>English: {l.english}</Text>
+                <Text style={{ color: PALETTE.muted, marginTop: 4, fontSize: 12 }}>Tip: {l.grammar_tip}</Text>
+                <View style={{ flexDirection: "row", marginTop: 10 }}>
+                  <TouchableOpacity
+                    style={[styles.whiteOutlineBtn, { flex: 1, marginRight: 8, paddingVertical: 8 }]}
+                    onPress={() => speakText(l.english, "en-IN")}
+                  >
+                    <Text style={{ color: PALETTE.royalDeep, fontWeight: "800", fontSize: 12 }}>Sunen (Listen)</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.primaryBtn, { flex: 1, paddingVertical: 8, backgroundColor: "#16A34A" }]}
+                    disabled={speakListening || speakBusy}
+                    onPress={() => handleListenRepeatLesson(l)}
+                  >
+                    <Text style={{ color: "#FFF", fontWeight: "800", fontSize: 12 }}>
+                      {speakListening ? "Sun raha hai..." : "Bolkar Check Karein"}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+                {sc && (
+                  <View style={{ marginTop: 8, padding: 8, borderRadius: 8, backgroundColor: sc.score >= 80 ? "#DCFCE7" : "#FEF3C7" }}>
+                    <Text style={{ fontWeight: "900", fontSize: 12, color: sc.score >= 80 ? "#166534" : "#92400E" }}>
+                      Speaking Match: {sc.score}% | Aapne bola: "{sc.spoken}"
+                    </Text>
+                    <Text style={{ fontSize: 12, color: PALETTE.ink, marginTop: 2 }}>{sc.feedback}</Text>
+                  </View>
+                )}
+              </View>
+            );
+          })}
 
           {skillsTab === "speaking" && (
             <View style={styles.card}>
-              <Text style={styles.secTitle}>AI English Speaking Partner</Text>
-              <Text style={{ color: PALETTE.muted, fontSize: 12, marginBottom: 8 }}>
-                Koi bhi English sentence likhein — AI grammar theek karega aur aapse baat karega.
+              <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                <Text style={styles.secTitle}>Voice AI English Coach</Text>
+                <TouchableOpacity
+                  onPress={() => {
+                    const next = !aiAutoSpeak;
+                    setAiAutoSpeak(next);
+                    if (!next) stopSpeaking();
+                  }}
+                  style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: aiAutoSpeak ? "#DCFCE7" : "#E2E8F0" }}
+                >
+                  <Text style={{ color: aiAutoSpeak ? "#166534" : PALETTE.ink, fontWeight: "800", fontSize: 11 }}>
+                    {aiAutoSpeak ? "AI Voice: ON" : "AI Voice: OFF"}
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <Text style={{ color: PALETTE.muted, fontSize: 12, marginTop: 4, marginBottom: 8 }}>
+                Bina likhe seedha bolkar English sikhein — AI aapki grammar theek karega aur bolkar jawab dega.
               </Text>
+
+              {speakConfidence && (
+                <View style={{ padding: 10, borderRadius: 10, backgroundColor: "#EFF6FF", marginBottom: 10 }}>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", marginBottom: 4 }}>
+                    <Text style={{ fontWeight: "900", fontSize: 12, color: PALETTE.royalDeep }}>Speaking Confidence Meter</Text>
+                    <Text style={{ fontWeight: "900", fontSize: 12, color: "#15803D" }}>
+                      {speakConfidence.score}% ({speakConfidence.level})
+                    </Text>
+                  </View>
+                  <View style={{ height: 8, borderRadius: 6, backgroundColor: "#DBEAFE", overflow: "hidden" }}>
+                    <View style={{ height: 8, width: `${Math.min(100, Math.max(8, speakConfidence.score))}%`, backgroundColor: "#2563EB" }} />
+                  </View>
+                </View>
+              )}
+
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 10 }}>
+                {(skillsData?.speaking_roleplays || [
+                  { id: "job_interview", title: "Job Interview", ai_starter: "Good morning! Please tell me about yourself.", hindi_hint: "Apna naam aur padhai English me bolein." },
+                  { id: "self_intro", title: "Self Introduction", ai_starter: "Hello! Can you introduce yourself?", hindi_hint: "Hello, my name is..." },
+                  { id: "daily_office", title: "Daily Conversation", ai_starter: "Hi! How is your day going today?", hindi_hint: "Aaj ka din kaisa raha, simple English me bolein." },
+                ]).map((rp: any) => (
+                  <TouchableOpacity
+                    key={rp.id}
+                    style={[styles.pillBtn, speakScenario === rp.id && styles.pillBtnActive, { marginRight: 8 }]}
+                    onPress={() => {
+                      setSpeakScenario(rp.id);
+                      if (rp.ai_starter) {
+                        setSpeakLog([{ who: "ai", text: `${rp.title}:
+${rp.ai_starter}
+Hint: ${rp.hindi_hint || ""}`, speakable: rp.ai_starter }]);
+                        if (aiAutoSpeak) speakText(rp.ai_starter, "en-IN");
+                      }
+                    }}
+                  >
+                    <Text style={{ color: speakScenario === rp.id ? "#FFF" : PALETTE.ink, fontWeight: "800", fontSize: 11.5 }}>{rp.title}</Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+
               {speakLog.map((item, idx) => (
-                <View key={idx} style={{ padding: 8, borderRadius: 8, marginBottom: 6, backgroundColor: item.who === "you" ? "#DBEAFE" : "#DCFCE7" }}>
-                  <Text style={{ fontWeight: "800", fontSize: 11, color: PALETTE.royalDeep }}>{item.who === "you" ? "You" : "AI Partner"}</Text>
-                  <Text style={{ color: PALETTE.ink, fontSize: 13, marginTop: 2 }}>{item.text}</Text>
+                <View key={idx} style={{ padding: 10, borderRadius: 10, marginBottom: 8, backgroundColor: item.who === "you" ? "#DBEAFE" : "#DCFCE7" }}>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                    <Text style={{ fontWeight: "800", fontSize: 11, color: PALETTE.royalDeep }}>{item.who === "you" ? "You (Spoken)" : "AI English Coach"}</Text>
+                    {item.who !== "you" && (
+                      <TouchableOpacity onPress={() => speakText(item.speakable || item.text, "en-IN")}>
+                        <Text style={{ color: "#166534", fontWeight: "900", fontSize: 11 }}>Sunen</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                  <Text style={{ color: PALETTE.ink, fontSize: 13, marginTop: 4, lineHeight: 19 }}>{item.text}</Text>
                 </View>
               ))}
+
+              <TouchableOpacity
+                style={[styles.primaryBtn, { backgroundColor: speakListening ? "#DC2626" : "#16A34A", marginBottom: 10 }]}
+                disabled={speakListening || speakBusy}
+                onPress={() => handleVoiceSpeakingTap()}
+              >
+                <Text style={styles.primaryBtnText}>
+                  {speakListening ? "Sun raha hai... English me bolein" : speakBusy ? "AI Coach Checking..." : "Tap Mic — Bolkar English Practice Karein"}
+                </Text>
+              </TouchableOpacity>
+
               <TextInput
                 style={styles.input}
-                placeholder="Type sentence (e.g. I am prepare for SSC exam)"
+                placeholder="Ya type karein (e.g. I am prepare for SSC exam)"
                 value={speakInput}
                 onChangeText={setSpeakInput}
               />
               <TouchableOpacity
                 style={styles.primaryBtn}
-                disabled={speakBusy}
-                onPress={async () => {
-                  if (!speakInput.trim()) return;
-                  const sent = speakInput.trim();
-                  setSpeakLog((p) => [...p, { who: "you", text: sent }]);
-                  setSpeakInput("");
-                  setSpeakBusy(true);
-                  const r = await mobileApi.speakingPartner(sent);
-                  setSpeakBusy(false);
-                  if (r.success && r.data?.partner_reply) {
-                    setSpeakLog((p) => [...p, { who: "ai", text: String(r.data.partner_reply) }]);
-                  }
-                }}
+                disabled={speakBusy || !speakInput.trim()}
+                onPress={() => runSpeakingPractice(speakInput)}
               >
-                <Text style={styles.primaryBtnText}>{speakBusy ? "Checking..." : "Practice & Get Correction"}</Text>
+                <Text style={styles.primaryBtnText}>{speakBusy ? "Checking..." : "Send & Get Voice Feedback"}</Text>
               </TouchableOpacity>
             </View>
           )}

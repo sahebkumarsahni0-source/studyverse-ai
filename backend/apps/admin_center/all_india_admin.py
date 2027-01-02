@@ -374,3 +374,64 @@ def serve_uploaded_media(_request, filename: str):
         raise Http404("File not found")
     ctype, _ = mimetypes.guess_type(str(target))
     return FileResponse(target.open("rb"), content_type=ctype or "application/octet-stream")
+
+
+import os as _os
+import hmac as _hmac
+
+
+@api_view(["POST"])
+@permission_classes([IsAdminUser])
+def admin_run_ai_autopilot(request):
+    """Admin 1-click trigger for A-to-Z AI Exam Notice Auto-Pilot."""
+    from .ai_autopilot import run_ai_exam_notice_autopilot
+
+    auto_publish = bool(request.data.get("auto_publish", True))
+    notify_students = bool(request.data.get("notify_students", True))
+    result = run_ai_exam_notice_autopilot(
+        auto_publish=auto_publish,
+        notify_students=notify_students,
+    )
+    return api_response(result)
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
+def cron_run_ai_autopilot(request):
+    """Token-secured cron endpoint for Free GitHub Actions 6-hourly AI Exam Notice Auto-Pilot."""
+    expected = (_os.environ.get("AI_AUTOPILOT_CRON_TOKEN") or "").strip()
+    provided = (request.headers.get("X-Autopilot-Token") or request.data.get("token") or "").strip()
+    if not expected or not provided or not _hmac.compare_digest(expected, provided):
+        return api_error("unauthorized", "Valid AI_AUTOPILOT_CRON_TOKEN is required.", status=403)
+
+    from .ai_autopilot import run_ai_exam_notice_autopilot
+
+    auto_publish = bool(request.data.get("auto_publish", True))
+    notify_students = bool(request.data.get("notify_students", True))
+    result = run_ai_exam_notice_autopilot(
+        auto_publish=auto_publish,
+        notify_students=notify_students,
+    )
+    return api_response(result)
+
+
+@api_view(["GET"])
+@permission_classes([IsAdminUser])
+def admin_backup_export(_request):
+    """Export full STUDYVERSE AI admin content backup as portable JSON."""
+    from .backup_manager import export_full_backup
+
+    return api_response(export_full_backup())
+
+
+@api_view(["POST"])
+@permission_classes([IsAdminUser])
+def admin_backup_restore(request):
+    """Idempotently restore STUDYVERSE AI admin content from JSON backup."""
+    from .backup_manager import restore_full_backup
+
+    payload = request.data.get("backup") if isinstance(request.data, dict) and "backup" in request.data else request.data
+    if not isinstance(payload, dict):
+        return api_error("invalid_backup", "Valid JSON backup object required.", status=400)
+    restored = restore_full_backup(payload)
+    return api_response({"restored": restored})

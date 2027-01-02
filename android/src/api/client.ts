@@ -108,6 +108,46 @@ export async function showPhoneNotification(title: string, body: string, notifId
   return false;
 }
 
+export async function startVoiceInput(
+  langTag = "en-IN",
+  prompt = "Boliye — STUDYVERSE AI sun raha hai..."
+): Promise<{ text: string; lang: string } | null> {
+  try {
+    if (StudyVerseDevice?.startVoiceInput) {
+      const res = await StudyVerseDevice.startVoiceInput(langTag, prompt);
+      if (res && typeof res.text === "string" && res.text.trim()) {
+        return { text: res.text.trim(), lang: String(res.lang || langTag) };
+      }
+    }
+  } catch {
+    // Ignore voice cancel or unsupported device
+  }
+  return null;
+}
+
+export async function speakText(text: string, langTag = "hi-IN"): Promise<boolean> {
+  try {
+    if (StudyVerseDevice?.speakText && text.trim()) {
+      return Boolean(await StudyVerseDevice.speakText(text, langTag));
+    }
+  } catch {
+    // Ignore TTS errors cleanly
+  }
+  return false;
+}
+
+export async function stopSpeaking(): Promise<boolean> {
+  try {
+    if (StudyVerseDevice?.stopSpeaking) {
+      return Boolean(await StudyVerseDevice.stopSpeaking());
+    }
+  } catch {
+    // Ignore stop errors
+  }
+  return false;
+}
+
+
 function captureCsrfFromHeaders(headers: Headers) {
   const setCookie = headers.get("set-cookie");
   if (!setCookie) return;
@@ -275,10 +315,17 @@ export const mobileApi = {
   studyReminders: () => req<{ reminders: Array<Record<string, any>>; ai_tickets_remaining: number; plan_name: string }>("/notifications/study-reminders/"),
   requestPhoneOtp: (phone: string) =>
     req<Record<string, any>>("/accounts/phone/request-otp/", { method: "POST", body: JSON.stringify({ phone }) }),
+  verifyPhoneOtp: (phone: string, otp: string, otp_session_token: string, device_id = "android-sv-v1") =>
+    req<Record<string, any>>("/accounts/phone/verify-otp/", {
+      method: "POST",
+      body: JSON.stringify({ phone, otp, otp_session_token, device_id }),
+    }),
   phoneInstantLogin: (phone: string, device_id: string, trusted_device_token: string) =>
     req<Record<string, any>>("/accounts/phone/instant-login/", { method: "POST", body: JSON.stringify({ phone, device_id, trusted_device_token }) }),
   googleLogin: (id_token: string) =>
     req<Record<string, any>>("/accounts/google/", { method: "POST", body: JSON.stringify({ id_token }) }),
+  googleConfig: () =>
+    req<{ enabled: boolean; browser_oauth_ready?: boolean; client_id?: string }>("/accounts/google/config/"),
   referralDashboard: () =>
     req<{ referral_code: string; wallet: { balance_inr: string; today_earned_inr: string } }>("/rewards/referral/dashboard/"),
   feeRefundStatus: () =>
@@ -377,10 +424,20 @@ export const mobileApi = {
     }),
   languagesList: () => req<{ languages: Array<Record<string, any>>; total: number }>("/localization/languages/"),
   skillsHub: () => req<Record<string, any>>("/ai-teacher/skills/hub/"),
-  speakingPartner: (sentence: string, topic = "Daily Conversation") =>
+  speakingPartner: (
+    sentence: string,
+    topic = "Daily Conversation",
+    opts?: { scenario?: string; target_sentence?: string; preferred_language?: string }
+  ) =>
     req<Record<string, any>>("/ai-teacher/skills/speaking-partner/", {
       method: "POST",
-      body: JSON.stringify({ sentence, topic }),
+      body: JSON.stringify({
+        sentence,
+        topic,
+        scenario: opts?.scenario || "",
+        target_sentence: opts?.target_sentence || "",
+        preferred_language: opts?.preferred_language || "hi",
+      }),
     }),
   achievementsCenter: () => req<Record<string, any>>("/rewards/achievements/"),
   currentAffairsHub: (lang?: string) =>
