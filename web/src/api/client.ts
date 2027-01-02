@@ -11,6 +11,7 @@ export interface AuthUser {
   is_superuser?: boolean;
   is_admin?: boolean;
   mfa_enabled?: boolean;
+  preferred_language?: string;
 }
 
 export interface ApiEnvelope<T> {

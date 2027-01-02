@@ -611,7 +611,7 @@ export const AdminControlCenter: React.FC = () => {
                         ))}
                       </div>
                     ) : (
-                      <TelemetryGrid data={providerQuotas && typeof providerQuotas === "object" ? (providerQuotas as Record<string, unknown>) : {}} emptyMessage="No provider quota limits configured yet." />
+                      <TelemetryGrid data={providerQuotas && typeof providerQuotas === "object" ? (providerQuotas as unknown as Record<string, unknown>) : {}} emptyMessage="No provider quota limits configured yet." />
                     )}
                   </div>
                 </div>
@@ -1126,7 +1126,7 @@ export const AdminControlCenter: React.FC = () => {
                     <strong>100% Topper Fee-Back Refund Claims ({feeRefundClaims.length})</strong>
                     <button className="sv-btn sv-btn-sm" onClick={() => void loadFeeRefundClaims()}>Load Claims</button>
                   </div>
-                  {feeRefundMsg && <div className="sv-alert sv-alert-info">{feeRefundMsg}</div>}
+                  {adminMutationMsg && <div className="sv-alert sv-alert-info">{adminMutationMsg}</div>}
                   {feeRefundClaims.length === 0 ? (
                     <p style={{ margin: 0, fontSize: 13 }}>No pending fee-back claims.</p>
                   ) : (
