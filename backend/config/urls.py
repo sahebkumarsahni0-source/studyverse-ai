@@ -34,10 +34,12 @@ urlpatterns = [
     path("api/v1/exam-intelligence/", include("apps.exam_intelligence.urls")),
     path("api/v1/notes/", include("apps.notes.urls")),
     path("api/v1/notifications/", include("apps.notifications.urls")),
+    path("api/v1/offline/", include("apps.offline.urls")),
     path("api/v1/personalization/", include("apps.personalization.urls")),
     path("api/v1/portals/", include("apps.portals.urls")),
     path("api/v1/billing/", include("apps.billing.urls")),
     path("api/v1/rewards/", include("apps.rewards.urls")),
     path("api/v1/study-planner/", include("apps.study_planner.urls")),
+    path("api/v1/support/", include("apps.support.urls")),
     path("api/v1/video-learning/", include("apps.video_learning.urls")),
 ]

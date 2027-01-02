@@ -4,6 +4,7 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 
 from apps.core.responses import api_response
+from .authentication import issue_auth_token
 from .models import CanonicalRole, StudentProfile, User, UserRole
 
 
@@ -22,7 +23,9 @@ def _user_payload(user: User) -> dict:
         "is_staff": user.is_staff,
         "is_superuser": user.is_superuser,
         "is_admin": is_admin,
+        "phone": getattr(user, "phone", ""),
         "mfa_enabled": user.mfa_enabled,
+        "auth_token": issue_auth_token(user),
     }
 
 
@@ -93,7 +96,7 @@ def me_view(request):
         if "full_name" in request.data:
             new_name = str(request.data.get("full_name") or "").strip()[:120]
             if not new_name:
-                return api_response(None, success=False, error_code="INVALID_NAME", error_message="Name khali nahi ho sakta.", status_code=400)
+                return api_response(success=False, error={"code": "INVALID_NAME", "message": "Name khali nahi ho sakta."}, status=400)
             user.full_name = new_name
             updated_fields.append("full_name")
         if "phone" in request.data:
@@ -101,7 +104,7 @@ def me_view(request):
             if raw_phone and len(raw_phone) == 12 and raw_phone.startswith("91"):
                 raw_phone = raw_phone[2:]
             if raw_phone and (len(raw_phone) != 10 or raw_phone[0] not in "6789"):
-                return api_response(None, success=False, error_code="INVALID_PHONE", error_message="Valid 10-digit Indian mobile number dalein.", status_code=400)
+                return api_response(success=False, error={"code": "INVALID_PHONE", "message": "Valid 10-digit Indian mobile number dalein."}, status=400)
             if hasattr(user, "phone"):
                 user.phone = raw_phone
                 updated_fields.append("phone")

@@ -45,3 +45,40 @@ class Invoice(TimeStampedUUIDModel):
 
     def delete(self, *args, **kwargs):
         raise ValueError("Finalized invoices cannot be deleted.")
+
+
+class FeeRefundClaim(TimeStampedUUIDModel):
+    """Selection / Topper 100% Fee-Back Guarantee Claim (server-verified paid total + admin review)."""
+    EXAM_TYPE_CHOICES = (("competitive", "Competitive Exam"), ("board", "Board Exam (90%+ / Topper)"))
+    STATUS_CHOICES = (
+        ("pending", "Pending Verification"),
+        ("approved", "Approved"),
+        ("paid", "Refund Paid"),
+        ("rejected", "Rejected"),
+    )
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="fee_refund_claims")
+    exam_name = models.CharField(max_length=160)
+    exam_type = models.CharField(max_length=24, choices=EXAM_TYPE_CHOICES, default="competitive")
+    roll_number = models.CharField(max_length=80)
+    score_or_rank = models.CharField(max_length=80)
+    proof_url = models.URLField(max_length=500, blank=True, default="")
+    upi_id = models.CharField(max_length=120)
+    testimonial_consent = models.BooleanField(default=True)
+    testimonial_quote = models.CharField(max_length=280, blank=True, default="")
+    calculated_refund_inr = models.DecimalField(max_digits=10, decimal_places=2, default=Decimal("0.00"))
+    mock_tests_completed = models.PositiveIntegerField(default=0)
+    status = models.CharField(max_length=24, choices=STATUS_CHOICES, default="pending")
+    admin_note = models.CharField(max_length=300, blank=True, default="")
+    payout_utr = models.CharField(max_length=100, blank=True, default="")
+    reviewed_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="reviewed_refund_claims",
+    )
+    reviewed_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]

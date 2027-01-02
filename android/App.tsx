@@ -5,8 +5,12 @@ import {
   Dimensions,
   ToastAndroid,
   Image,
+  Linking,
   Modal,
+  PermissionsAndroid,
+  Platform,
   SafeAreaView,
+  Share,
   ScrollView,
   StatusBar,
   StyleSheet,
@@ -15,7 +19,8 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { mobileApi } from "./src/api/client";
+import { getLocalPref, initAuthToken, mobileApi, pickDoubtPhoto, setLocalPref, showPhoneNotification } from "./src/api/client";
+import { ALL_INDIA_LANGUAGES, tr } from "./src/i18n/translations";
 
 const SV_LOGO = require("./src/assets/studyverse_logo.png");
 const STUDENT_HERO = require("./src/assets/student_hero.png");
@@ -189,6 +194,15 @@ type Screen =
   | "settings"
   | "subscription"
   | "live_class"
+  | "fee_refund"
+  | "monthly_live"
+  | "offline_vault"
+  | "support"
+  | "skills"
+  | "achievements"
+  | "current_affairs"
+  | "community"
+  | "important_qs"
   | "result";
 
 type UserInfo = {
@@ -260,6 +274,14 @@ const QUICK_TOOLS: Array<{
   { id: "leaderboard", title: "Leaderboard", sub: "Live Top Ranks", bg: "#FEF3C7", accent: "#D97706", img: ICON_TOOL_LEADERBOARD },
   { id: "coach", title: "Topper Coach", sub: "AI Study Coach", bg: "#FFEDD5", accent: "#EA580C", img: ICON_TOOL_COACH },
   { id: "refer", title: "Refer & Earn", sub: "Invite Friends", bg: "#E0F2FE", accent: "#0284C7", img: ICON_TOOL_REFER },
+  { id: "fee_refund", title: "100% Fee-Back", sub: "Exam Nikalo, Fees Wapas", bg: "#FEF3C7", accent: "#B45309", img: ICON_UI_CROWN },
+  { id: "offline_vault", title: "Offline Vault", sub: "No-Net Revision", bg: "#E0E7FF", accent: "#3730A3", img: ICON_TOOL_NOTES },
+  { id: "support", title: "Direct Support", sub: "WhatsApp + Help", bg: "#DCFCE7", accent: "#15803D", img: ICON_UI_SETTINGS },
+  { id: "skills", title: "English & Skills", sub: "Speak, Type, Interview", bg: "#DBEAFE", accent: "#1D4ED8", img: ICON_UI_GLOBE },
+  { id: "achievements", title: "Achievements", sub: "Certificates & Badges", bg: "#FEF3C7", accent: "#B45309", img: ICON_UI_CROWN },
+  { id: "current_affairs", title: "Current Affairs", sub: "GK Quiz & Govt Alerts", bg: "#FEE2E2", accent: "#DC2626", img: ICON_TOOL_PDFS },
+  { id: "community", title: "Community", sub: "Doubts & Study Groups", bg: "#EDE9FE", accent: "#7C3AED", img: ICON_TOOL_REFER },
+  { id: "important_qs", title: "Important Qs", sub: "PYQ + AI Practice", bg: "#DCFCE7", accent: "#15803D", img: ICON_TOOL_MOCK },
 ];
 
 export default function App() {
@@ -286,6 +308,163 @@ export default function App() {
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [authLoading, setAuthLoading] = useState(false);
+
+  // Night Study Dark Mode, Photo Doubt Scanner, Offline Revision Vault & 1-Tap Direct Support
+  const [darkMode, setDarkMode] = useState(false);
+  const [photoDoubtLoading, setPhotoDoubtLoading] = useState(false);
+  const [photoDoubtCaption, setPhotoDoubtCaption] = useState("");
+  const [offlineItems, setOfflineItems] = useState<Array<Record<string, any>>>([]);
+  const [offlineFilter, setOfflineFilter] = useState<string>("all");
+  const [offlineNoteTitle, setOfflineNoteTitle] = useState("");
+  const [offlineNoteBody, setOfflineNoteBody] = useState("");
+  const [offlineMsg, setOfflineMsg] = useState("");
+  const [supportCfg, setSupportCfg] = useState<Record<string, any> | null>(null);
+  const [supportTickets, setSupportTickets] = useState<Array<Record<string, any>>>([]);
+  const [supportCat, setSupportCat] = useState("payment");
+  const [supportSubject, setSupportSubject] = useState("");
+  const [supportMessage, setSupportMessage] = useState("");
+  const [supportBusy, setSupportBusy] = useState(false);
+  const [supportNotice, setSupportNotice] = useState("");
+
+  // All-India 12-Language Engine + 5 Complete Student Modules
+  const [appLang, setAppLang] = useState("hi");
+  const [langModalOpen, setLangModalOpen] = useState(false);
+  const [skillsTab, setSkillsTab] = useState<"english" | "speaking" | "grammar" | "typing" | "computer" | "interview">("english");
+  const [skillsData, setSkillsData] = useState<Record<string, any> | null>(null);
+  const [speakInput, setSpeakInput] = useState("");
+  const [speakLog, setSpeakLog] = useState<Array<{ who: string; text: string }>>([]);
+  const [speakBusy, setSpeakBusy] = useState(false);
+  const [typingInput, setTypingInput] = useState("");
+  const [typingStartMs, setTypingStartMs] = useState<number | null>(null);
+  const [compAnswers, setCompAnswers] = useState<Record<string, number>>({});
+  const [achData, setAchData] = useState<Record<string, any> | null>(null);
+  const [caTab, setCaTab] = useState<"news" | "quiz" | "updates">("updates");
+  const [caData, setCaData] = useState<Record<string, any> | null>(null);
+  const [gkAnswers, setGkAnswers] = useState<Record<string, number>>({});
+  const [commTab, setCommTab] = useState<"doubts" | "groups" | "partners" | "tips">("doubts");
+  const [commHub, setCommHub] = useState<Record<string, any> | null>(null);
+  const [commThreads, setCommThreads] = useState<Array<Record<string, any>>>([]);
+  const [newDoubtTitle, setNewDoubtTitle] = useState("");
+  const [newDoubtBody, setNewDoubtBody] = useState("");
+  const [commNotice, setCommNotice] = useState("");
+  const [iqDiff, setIqDiff] = useState("");
+  const [iqType, setIqType] = useState("");
+  const [iqData, setIqData] = useState<Record<string, any> | null>(null);
+  const [lbScope, setLbScope] = useState("india");
+  const [lbScopedRows, setLbScopedRows] = useState<Array<Record<string, any>>>([]);
+  const [reschedMsg, setReschedMsg] = useState("");
+
+  useEffect(() => {
+    getLocalPref("studyverse_app_lang").then((code) => {
+      if (code) {
+        setAppLang(code);
+        setAiLang(code === "en" ? "en" : "hi");
+      }
+    });
+  }, []);
+
+  const selectAppLanguage = async (code: string) => {
+    setAppLang(code);
+    setAiLang(code === "en" ? "en" : "hi");
+    setLangModalOpen(false);
+    await setLocalPref("studyverse_app_lang", code);
+    const meta = ALL_INDIA_LANGUAGES.find((l) => l.code === code);
+    ToastAndroid.show(`Language changed: ${meta ? meta.native : code.toUpperCase()}`, ToastAndroid.SHORT);
+  };
+
+  useEffect(() => {
+    getLocalPref("studyverse_dark_mode").then((v) => {
+      if (v === "1") setDarkMode(true);
+    });
+    getLocalPref("studyverse_offline_vault").then((raw) => {
+      if (raw) {
+        try {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed)) setOfflineItems(parsed);
+        } catch {}
+      }
+    });
+  }, []);
+
+  const toggleDarkMode = async () => {
+    const next = !darkMode;
+    setDarkMode(next);
+    await setLocalPref("studyverse_dark_mode", next ? "1" : "0");
+    ToastAndroid.show(next ? "Night Study Dark Mode ON" : "Light Mode ON", ToastAndroid.SHORT);
+  };
+
+  const persistOfflineLocal = async (items: Array<Record<string, any>>) => {
+    setOfflineItems(items);
+    await setLocalPref("studyverse_offline_vault", JSON.stringify(items.slice(0, 80)));
+  };
+
+  const saveToOfflineVault = async (payload: {
+    item_type: "note" | "doubt" | "wrong_mcq" | "pdf_bookmark";
+    title: string;
+    subject?: string;
+    content_text: string;
+  }) => {
+    const localItem = {
+      id: `local-${Date.now()}`,
+      item_type: payload.item_type,
+      title: payload.title,
+      subject: payload.subject || (profile?.selected_exam || "General"),
+      content_text: payload.content_text,
+      is_mastered: false,
+      created_at: new Date().toISOString(),
+    };
+    const merged = [localItem, ...offlineItems];
+    await persistOfflineLocal(merged);
+    ToastAndroid.show("Offline Vault me save ho gaya (Bina internet bhi padhein)!", ToastAndroid.SHORT);
+    const res = await mobileApi.offlineVaultSave(payload);
+    if (res.success && res.data?.item) {
+      const synced = [res.data.item, ...merged.filter((x) => x.id !== localItem.id)];
+      await persistOfflineLocal(synced);
+    }
+  };
+
+  const handlePickAndSolvePhotoDoubt = async (source: "camera" | "gallery") => {
+    if (source === "camera" && Platform.OS === "android") {
+      try {
+        const granted = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.CAMERA);
+        if (granted !== PermissionsAndroid.RESULTS.GRANTED) {
+          ToastAndroid.show("Camera permission zaroori hai (ya Gallery se photo chunein).", ToastAndroid.SHORT);
+          return;
+        }
+      } catch {}
+    }
+    const picked = await pickDoubtPhoto(source);
+    if (!picked) return;
+    setPhotoDoubtLoading(true);
+    const userPromptText = photoDoubtCaption.trim() || "Photo Doubt Scan";
+    setAiMessages((prev) => [
+      ...prev,
+      { id: `u-photo-${Date.now()}`, role: "user", text: `[Photo Doubt] ${userPromptText}` },
+    ]);
+    const res = await mobileApi.solvePhotoDoubt({
+      image_base64: picked.base64,
+      question_text: photoDoubtCaption.trim(),
+      language: aiLang,
+      subject: profile?.selected_exam || "",
+    });
+    setPhotoDoubtLoading(false);
+    setPhotoDoubtCaption("");
+    if (res.success && res.data?.reply) {
+      setAiMessages((prev) => [
+        ...prev,
+        {
+          id: `b-photo-${Date.now()}`,
+          role: "bot",
+          text: String(res.data.reply),
+          meta: res.data.served_from_cache ? "Instant Cache • Photo Doubt" : `Photo Doubt • ${res.data.vision_status || "Solved"}`,
+        },
+      ]);
+    } else if (res.error?.code === "UPGRADE_REQUIRED") {
+      setUpgradeBanner(res.error.message || "Daily AI quota complete. Upgrade plan for unlimited Photo Doubts.");
+    } else {
+      ToastAndroid.show(res.error?.message || "Photo doubt scan failed. Dobara try karein.", ToastAndroid.SHORT);
+    }
+  };
   const [authError, setAuthError] = useState("");
   const [authNotice, setAuthNotice] = useState("");
 
@@ -337,7 +516,7 @@ export default function App() {
     }
     setEditProfileSaving(true);
     setEditProfileMsg("");
-    const res = await mobileApi.updateProfile({
+    const res = await mobileApi.updateAccountProfile({
       full_name: cleanName,
       phone: editPhoneInput.trim(),
     });
@@ -426,6 +605,29 @@ export default function App() {
   const [perfData, setPerfData] = useState<Record<string, any> | null>(null);
   const [coachData, setCoachData] = useState<Record<string, any> | null>(null);
   const [referralData, setReferralData] = useState<Record<string, any> | null>(null);
+  const [feeRefundData, setFeeRefundData] = useState<Record<string, any> | null>(null);
+  const [refundExamName, setRefundExamName] = useState("");
+  const [refundExamType, setRefundExamType] = useState<"competitive" | "board">("competitive");
+  const [refundRollNo, setRefundRollNo] = useState("");
+  const [refundScoreRank, setRefundScoreRank] = useState("");
+  const [refundUpi, setRefundUpi] = useState("");
+  const [refundProofUrl, setRefundProofUrl] = useState("");
+  const [refundQuote, setRefundQuote] = useState("");
+  const [refundMsg, setRefundMsg] = useState("");
+  const [refundSubmitting, setRefundSubmitting] = useState(false);
+  // Monthly Live Mega Prize Test state (1-day advance form gate + live CBT)
+  const [mlData, setMlData] = useState<Record<string, any> | null>(null);
+  const [mlLoading, setMlLoading] = useState(false);
+  const [mlRegName, setMlRegName] = useState("");
+  const [mlRegPhone, setMlRegPhone] = useState("");
+  const [mlRegExam, setMlRegExam] = useState("");
+  const [mlRegDistrict, setMlRegDistrict] = useState("");
+  const [mlMsg, setMlMsg] = useState("");
+  const [mlSubmitting, setMlSubmitting] = useState(false);
+  const [mlActiveQuestions, setMlActiveQuestions] = useState<any[]>([]);
+  const [mlCurrentIdx, setMlCurrentIdx] = useState(0);
+  const [mlAnswers, setMlAnswers] = useState<Record<string, string>>({});
+  const [mlSecondsLeft, setMlSecondsLeft] = useState(0);
   const [plansList, setPlansList] = useState<any[]>([]);
   const [mySub, setMySub] = useState<Record<string, any> | null>(null);
   const [paymentHistory, setPaymentHistory] = useState<any[]>([]);
@@ -435,11 +637,172 @@ export default function App() {
   const [showPhoneBox, setShowPhoneBox] = useState(false);
   const [upgradeBanner, setUpgradeBanner] = useState("");
   const [busyMsg, setBusyMsg] = useState("");
+  const [notifPermission, setNotifPermission] = useState<"unknown" | "granted" | "denied">("unknown");
+  const sentReminderNotifRef = useRef(false);
 
-  // Boot: check session + load catalog
+  async function requestPhoneNotifPermission(showToast = false): Promise<boolean> {
+    if (Platform.OS !== "android") return true;
+    if (Number(Platform.Version) < 33) {
+      setNotifPermission("granted");
+      return true;
+    }
+    try {
+      const perm = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
+      if (!perm) {
+        setNotifPermission("granted");
+        return true;
+      }
+      const already = await PermissionsAndroid.check(perm);
+      if (already) {
+        setNotifPermission("granted");
+        return true;
+      }
+      const granted = await PermissionsAndroid.request(perm, {
+        title: "STUDYVERSE AI Notifications",
+        message: "Daily study reminders, mock test alerts aur VIP Live Class updates phone ke upar notification me paane ke liye Allow karein.",
+        buttonPositive: "Allow",
+        buttonNegative: "Later",
+      });
+      const ok = granted === PermissionsAndroid.RESULTS.GRANTED;
+      setNotifPermission(ok ? "granted" : "denied");
+      if (showToast) {
+        ToastAndroid.show(ok ? "Phone Notifications ON ho gaya!" : "Notification permission denied.", ToastAndroid.SHORT);
+      }
+      return ok;
+    } catch {
+      return false;
+    }
+  }
+
+  async function handleStartPlanPurchase(planSlug: string) {
+    setOrderNotice("Creating secure Razorpay order...");
+    const r = await mobileApi.createRazorpayOrder(planSlug);
+    if (r.success) {
+      setOrderNotice(r.data?.notice || "Order created! Payment complete hote hi plan activate ho jayega.");
+      const subRes = await mobileApi.mySubscription();
+      if (subRes.success && subRes.data) {
+        setMySub(subRes.data.subscription || null);
+        setPaymentHistory(subRes.data.payment_history || []);
+      }
+    } else {
+      setOrderNotice(r.error?.message || "Order create nahi ho paya. Dubara try karein.");
+    }
+  }
+
+  async function handleSubmitFeeRefund() {
+    setRefundMsg("");
+    if (!refundExamName.trim() || !refundRollNo.trim() || !refundScoreRank.trim() || !refundUpi.trim()) {
+      setRefundMsg("Exam Name, Roll Number, Rank/Percentage aur UPI ID sabhi bharna zaroori hai.");
+      return;
+    }
+    setRefundSubmitting(true);
+    const r = await mobileApi.submitFeeRefundClaim({
+      exam_name: refundExamName.trim(),
+      exam_type: refundExamType,
+      roll_number: refundRollNo.trim(),
+      score_or_rank: refundScoreRank.trim(),
+      upi_id: refundUpi.trim(),
+      proof_url: refundProofUrl.trim(),
+      testimonial_quote: refundQuote.trim(),
+      testimonial_consent: true,
+    });
+    setRefundSubmitting(false);
+    if (r.success && r.data) {
+      setRefundMsg(r.data.message || "Claim submit ho gaya! Admin verification ke baad UPI refund hoga.");
+      setRefundRollNo("");
+      setRefundScoreRank("");
+      setRefundProofUrl("");
+      const st = await mobileApi.feeRefundStatus();
+      if (st.success && st.data) setFeeRefundData(st.data);
+    } else {
+      setRefundMsg(r.error?.message || "Claim submit nahi ho paya. Details check karein.");
+    }
+  }
+
+  async function handleShareSelectionPledge() {
+    const examLabel = activeScopeSummary || "Apna Target Exam";
+    try {
+      await Share.share({
+        message: `Main STUDYVERSE AI se ${examLabel} ki taiyari kar raha/rahi hoon! Agar exam nikla ya 90%+ aaye to 100% Subscription Fees Wapas (T&C Applied). Tum bhi join karo: https://studyverse-ai-six.vercel.app`,
+      });
+    } catch {
+      // ignore cancelled share
+    }
+  }
+
+  function formatNiceDateTime(iso?: string): string {
+    if (!iso) return "-";
+    try {
+      const d = new Date(iso);
+      return d.toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+    } catch {
+      return iso;
+    }
+  }
+
+  async function handleMonthlyLiveRegister() {
+    const testId = mlData?.live_test?.id;
+    if (!testId) return;
+    setMlMsg("");
+    if (!mlRegName.trim() || !mlRegPhone.trim() || !mlRegExam.trim()) {
+      setMlMsg("Poora Naam, 10-digit Mobile Number aur Target Exam bharna zaroori hai.");
+      return;
+    }
+    setMlSubmitting(true);
+    const r = await mobileApi.monthlyLiveRegister(testId, {
+      full_name: mlRegName.trim(),
+      phone: mlRegPhone.trim(),
+      target_exam: mlRegExam.trim(),
+      state_district: mlRegDistrict.trim(),
+    });
+    setMlSubmitting(false);
+    if (r.success && r.data) {
+      setMlData(r.data);
+      setMlMsg(r.data.message || "Registration successful! Aapka Admit Card ready hai.");
+      ToastAndroid.show("Monthly Live Test Form Submitted!", ToastAndroid.SHORT);
+    } else {
+      setMlMsg(r.error?.message || "Registration submit nahi ho paya.");
+    }
+  }
+
+  async function handleMonthlyLiveJoin() {
+    const testId = mlData?.live_test?.id;
+    if (!testId) return;
+    setMlMsg("");
+    setMlSubmitting(true);
+    const r = await mobileApi.monthlyLiveJoin(testId);
+    setMlSubmitting(false);
+    if (r.success && r.data?.questions) {
+      setMlActiveQuestions(r.data.questions);
+      setMlCurrentIdx(0);
+      setMlAnswers({});
+      setMlSecondsLeft(Number(r.data.duration_minutes || 20) * 60);
+    } else {
+      setMlMsg(r.error?.message || "Live Test join nahi ho paya.");
+    }
+  }
+
+  async function handleMonthlyLiveSubmit() {
+    const testId = mlData?.live_test?.id;
+    if (!testId) return;
+    setMlSubmitting(true);
+    const r = await mobileApi.monthlyLiveSubmit(testId, mlAnswers);
+    setMlSubmitting(false);
+    if (r.success && r.data) {
+      setMlActiveQuestions([]);
+      setMlData(r.data);
+      setMlMsg("Live Test successfully submit ho gaya! Apna Live Rank niche dekhein.");
+      ToastAndroid.show("Live Test Submitted!", ToastAndroid.SHORT);
+    } else {
+      setMlMsg(r.error?.message || "Submit error aaya. Dubara try karein.");
+    }
+  }
+
+  // Boot: restore persistent 30-day auth token + check session + load catalog
   useEffect(() => {
     let active = true;
     (async () => {
+      await initAuthToken();
       const [meRes, catRes] = await Promise.all([
         mobileApi.me(),
         mobileApi.allIndiaCatalog("BR", "", ""),
@@ -542,9 +905,30 @@ export default function App() {
         if (r.success) setCoachData(r.data);
       });
     } else if (screen === "home") {
-      mobileApi.studyReminders().then((r) => {
-        if (r.success && r.data?.reminders) setReminders(r.data.reminders);
+      requestPhoneNotifPermission(false).then((allowed) => {
+        mobileApi.studyReminders().then((r) => {
+          if (r.success && r.data?.reminders) {
+            setReminders(r.data.reminders);
+            if (allowed && !sentReminderNotifRef.current && r.data.reminders.length > 0) {
+              sentReminderNotifRef.current = true;
+              const topRem = r.data.reminders[0];
+              showPhoneNotification(
+                topRem.title || "STUDYVERSE AI — Padhai ka samay!",
+                topRem.body || "Aaj ka study goal aur mock test complete karein.",
+                1001
+              );
+            }
+          }
+        });
       });
+      mobileApi.mySubscription().then((r) => {
+        if (r.success && r.data?.subscription) setMySub(r.data.subscription);
+      });
+      mobileApi.monthlyLiveCurrent().then((r) => {
+        if (r.success && r.data) setMlData(r.data);
+      });
+    } else if (screen === "live_class") {
+      setOrderNotice("");
       mobileApi.mySubscription().then((r) => {
         if (r.success && r.data?.subscription) setMySub(r.data.subscription);
       });
@@ -562,6 +946,52 @@ export default function App() {
       mobileApi.referralDashboard().then((r) => {
         if (r.success) setReferralData(r.data);
       });
+    } else if (screen === "fee_refund") {
+      setRefundMsg("");
+      mobileApi.feeRefundStatus().then((r) => {
+        if (r.success && r.data) setFeeRefundData(r.data);
+      });
+      if (!refundExamName && profile?.selected_exam) {
+        setRefundExamName(String(profile.selected_exam).toUpperCase().replace(/-/g, " "));
+      }
+    } else if (screen === "offline_vault") {
+      setOfflineMsg("");
+      mobileApi.offlineVaultList().then((r) => {
+        if (r.success && r.data?.items) {
+          persistOfflineLocal(r.data.items);
+        }
+      });
+    } else if (screen === "support") {
+      setSupportNotice("");
+      mobileApi.supportConfig().then((r) => {
+        if (r.success && r.data) setSupportCfg(r.data);
+      });
+      mobileApi.supportTickets().then((r) => {
+        if (r.success && r.data) setSupportTickets(r.data.tickets || []);
+      });
+    } else if (screen === "skills") {
+      mobileApi.skillsHub().then((r) => { if (r.success && r.data) setSkillsData(r.data); });
+    } else if (screen === "achievements") {
+      mobileApi.achievementsCenter().then((r) => { if (r.success && r.data) setAchData(r.data); });
+    } else if (screen === "current_affairs") {
+      mobileApi.currentAffairsHub(appLang).then((r) => { if (r.success && r.data) setCaData(r.data); });
+    } else if (screen === "community") {
+      mobileApi.communityHub().then((r) => { if (r.success && r.data) setCommHub(r.data); });
+      mobileApi.communityThreads().then((r) => { if (r.success && r.data) setCommThreads(r.data.threads || []); });
+    } else if (screen === "important_qs") {
+      mobileApi.importantQuestionsHub(iqDiff, iqType).then((r) => { if (r.success && r.data) setIqData(r.data); });
+    } else if (screen === "leaderboard") {
+      mobileApi.leaderboardScopes(lbScope).then((r) => { if (r.success && r.data) setLbScopedRows(r.data.rankings || []); });
+    } else if (screen === "monthly_live") {
+      setMlMsg("");
+      setMlLoading(true);
+      mobileApi.monthlyLiveCurrent().then((r) => {
+        setMlLoading(false);
+        if (r.success && r.data) setMlData(r.data);
+      });
+      if (!mlRegName && (user?.full_name || displayName)) setMlRegName(user?.full_name || displayName);
+      if (!mlRegPhone && (user as any)?.phone) setMlRegPhone(String((user as any).phone));
+      if (!mlRegExam && profile?.selected_exam) setMlRegExam(String(profile.selected_exam).toUpperCase().replace(/-/g, " "));
     }
   }, [screen, user, profile?.selected_exam, profile?.class_or_board]);
 
@@ -1164,7 +1594,7 @@ export default function App() {
               <TouchableOpacity
                 activeOpacity={0.92}
                 style={[styles.promoBannerSlide, { width: HOME_BANNER_W, marginRight: adminBanners.length > 0 ? 12 : 0 }]}
-                onPress={() => setScreen("leaderboard")}
+                onPress={() => setScreen("monthly_live")}
               >
                 <Image source={BANNER_LEADERBOARD_REWARDS} style={styles.promoBannerImg} resizeMode="cover" />
               </TouchableOpacity>
@@ -1334,6 +1764,40 @@ export default function App() {
         </View>
 
         <ScrollView contentContainerStyle={{ paddingBottom: 110 }}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ paddingHorizontal: 14, paddingTop: 10, maxHeight: 48 }}>
+          {[
+            { id: "india", label: "All India" },
+            { id: "state", label: "State-Wise" },
+            { id: "district", label: "District" },
+            { id: "exam", label: "Exam-Wise" },
+            { id: "daily", label: "Daily" },
+            { id: "weekly", label: "Weekly" },
+            { id: "friends", label: "Friends" },
+          ].map((sc) => (
+            <TouchableOpacity
+              key={sc.id}
+              style={[styles.pillBtn, lbScope === sc.id && styles.pillBtnActive, { marginRight: 8 }]}
+              onPress={() => {
+                setLbScope(sc.id);
+                mobileApi.leaderboardScopes(sc.id).then((r) => {
+                  if (r.success && r.data) setLbScopedRows(r.data.rankings || []);
+                });
+              }}
+            >
+              <Text style={{ color: lbScope === sc.id ? "#FFF" : PALETTE.ink, fontWeight: "800", fontSize: 11.5 }}>{sc.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+        {lbScopedRows.length > 0 && (
+          <View style={{ paddingHorizontal: 16, paddingTop: 8 }}>
+            {lbScopedRows.slice(0, 10).map((row: any) => (
+              <View key={`${row.rank}-${row.name}`} style={[styles.card, { marginBottom: 6, flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 10 }]}>
+                <Text style={{ fontWeight: "900", color: PALETTE.royalDeep }}>#{row.rank} {row.name} {row.is_me ? "(You)" : ""}</Text>
+                <Text style={{ fontWeight: "800", color: "#15803D" }}>{row.total_score} pts ({row.state})</Text>
+              </View>
+            ))}
+          </View>
+        )}
           <View style={styles.lbHeroBanner}>
             <Image source={GOLD_TROPHY} style={styles.lbHeroTrophyImg} resizeMode="cover" />
             <View style={{ flex: 1, marginLeft: 14 }}>
@@ -1472,6 +1936,38 @@ export default function App() {
           </View>
         </View>
 
+        <View style={[styles.card, { marginTop: 10, backgroundColor: darkMode ? "#131C31" : "#EFF6FF", borderColor: darkMode ? "#334155" : "#BFDBFE" }]}>
+          <Text style={{ fontWeight: "900", fontSize: 13.5, color: darkMode ? "#F1F5F9" : PALETTE.royalDeep }}>
+            Photo-Click Doubt Scanner (Copy / Book se Seedha Scan)
+          </Text>
+          <Text style={{ fontSize: 11.5, color: darkMode ? "#94A3B8" : PALETTE.muted, marginTop: 2, marginBottom: 8 }}>
+            Sawaal ki photo khichein ya gallery se chunein — turant Hindi/English step-by-step hal paayein.
+          </Text>
+          <TextInput
+            style={[styles.input, { marginBottom: 8, backgroundColor: darkMode ? "#0F172A" : "#FFF", color: darkMode ? "#F1F5F9" : PALETTE.ink }]}
+            placeholder="Optional: Sawaal ke baare me 1 line likhein (e.g. Solve Q.4)"
+            placeholderTextColor={PALETTE.muted}
+            value={photoDoubtCaption}
+            onChangeText={setPhotoDoubtCaption}
+          />
+          <View style={{ flexDirection: "row" }}>
+            <TouchableOpacity
+              style={[styles.primaryBtn, { flex: 1, marginRight: 8, paddingVertical: 10 }]}
+              onPress={() => handlePickAndSolvePhotoDoubt("camera")}
+              disabled={photoDoubtLoading}
+            >
+              <Text style={styles.primaryBtnText}>{photoDoubtLoading ? "Scanning..." : "Camera Scan"}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.whiteOutlineBtn, { flex: 1, paddingVertical: 10 }]}
+              onPress={() => handlePickAndSolvePhotoDoubt("gallery")}
+              disabled={photoDoubtLoading}
+            >
+              <Text style={{ color: PALETTE.royalDeep, fontWeight: "800" }}>Gallery Photo</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+
         {aiMessages.length === 0 && (
           <View style={{ marginTop: 10 }}>
             {[
@@ -1491,6 +1987,20 @@ export default function App() {
           <View key={m.id} style={[styles.chatBubble, m.role === "user" ? styles.chatUser : styles.chatBot]}>
             <Text style={{ color: m.role === "user" ? "#FFF" : PALETTE.ink, fontSize: 14, lineHeight: 20 }}>{m.text}</Text>
             {!!m.meta && <Text style={{ color: PALETTE.muted, fontSize: 11, marginTop: 4 }}>{m.meta}</Text>}
+            {m.role !== "user" && (
+              <TouchableOpacity
+                style={{ marginTop: 6, alignSelf: "flex-start", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: "#E0E7FF" }}
+                onPress={() =>
+                  saveToOfflineVault({
+                    item_type: "doubt",
+                    title: m.text.slice(0, 60) || "AI Teacher Solution",
+                    content_text: m.text,
+                  })
+                }
+              >
+                <Text style={{ color: "#3730A3", fontSize: 11, fontWeight: "800" }}>Save to Offline Vault</Text>
+              </TouchableOpacity>
+            )}
           </View>
         ))}
         {aiLoading && <ActivityIndicator color={PALETTE.purple} style={{ marginVertical: 12 }} />}
@@ -1687,17 +2197,35 @@ export default function App() {
           </View>
         ) : (
           pdfDocs.map((d) => (
-            <View key={d.id} style={styles.examRowCard}>
+            <TouchableOpacity
+              key={d.id}
+              activeOpacity={0.85}
+              style={styles.examRowCard}
+              onPress={() => {
+                if (d.pdf_url) {
+                  Linking.openURL(String(d.pdf_url)).catch(() => {
+                    ToastAndroid.show("PDF link open nahi ho paya.", ToastAndroid.SHORT);
+                  });
+                } else {
+                  ToastAndroid.show("Ye PDF abhi processing me hai.", ToastAndroid.SHORT);
+                }
+              }}
+            >
               <View style={[styles.emblemCircleSmall, { backgroundColor: "#BE185D" }]}>
                 <Text style={styles.emblemTextSmall}>PDF</Text>
               </View>
               <View style={{ flex: 1, marginLeft: 12 }}>
                 <Text style={styles.examRowTitle}>{d.title}</Text>
                 <Text style={styles.examRowSub}>
-                  {d.class_or_level || "General"} • {d.subject_name || "All"} • {d.total_pages} pages
+                  {d.class_or_level || "General"} • {d.subject_name || "All"} • {d.source_authority || `${d.total_pages || ""} pages`}
                 </Text>
               </View>
-            </View>
+              {!!d.pdf_url && (
+                <View style={{ backgroundColor: "#EFF6FF", paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10 }}>
+                  <Text style={{ color: PALETTE.royalBright, fontWeight: "900", fontSize: 11 }}>Open →</Text>
+                </View>
+              )}
+            </TouchableOpacity>
           ))
         )}
       </View>
@@ -1859,12 +2387,74 @@ export default function App() {
             <Text style={[styles.profMenuTitle, { flex: 1, marginLeft: 12 }]}>State / Exam / Subjects</Text>
             <Text style={{ color: PALETTE.royalBright, fontWeight: "800" }}>Change ›</Text>
           </TouchableOpacity>
-          <TouchableOpacity style={styles.profMenuRow} onPress={() => setAiLang(aiLang === "hi" ? "en" : "hi")}>
+          <TouchableOpacity style={styles.profMenuRow} onPress={() => setLangModalOpen(true)}>
             <View style={[styles.profMenuIconWrap, { backgroundColor: "#EDE9FE" }]}>
               <Image source={ICON_UI_GLOBE} style={{ width: 20, height: 20 }} resizeMode="contain" />
             </View>
-            <Text style={[styles.profMenuTitle, { flex: 1, marginLeft: 12 }]}>AI Teacher Language</Text>
-            <Text style={{ color: PALETTE.purple, fontWeight: "800" }}>{aiLang === "hi" ? "Hindi" : "English"}</Text>
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text style={styles.profMenuTitle}>{tr(appLang, "app_language")}</Text>
+              <Text style={styles.profMenuSub}>12 Indian Languages (Hindi, Bengali, Tamil, Marathi, Urdu...)</Text>
+            </View>
+            <Text style={{ color: PALETTE.purple, fontWeight: "900" }}>
+              {(ALL_INDIA_LANGUAGES.find((l) => l.code === appLang)?.native || "हिन्दी")} ›
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.profMenuRow}
+            onPress={async () => {
+              const ok = await requestPhoneNotifPermission(true);
+              if (ok) {
+                await showPhoneNotification(
+                  "STUDYVERSE AI Notifications Active!",
+                  "Ab aapko roz study reminders, mock test alerts aur VIP Live Class notifications phone ke upar milenge.",
+                  1002
+                );
+                ToastAndroid.show("Top phone notification bhej diya gaya!", ToastAndroid.SHORT);
+              }
+            }}
+          >
+            <View style={[styles.profMenuIconWrap, { backgroundColor: "#FEF3C7" }]}>
+              <Image source={ICON_UI_SETTINGS} style={{ width: 20, height: 20 }} resizeMode="contain" />
+            </View>
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text style={styles.profMenuTitle}>Phone Top Notifications</Text>
+              <Text style={styles.profMenuSub}>Tap to Allow Permission & Test Alert</Text>
+            </View>
+            <Text style={{ color: notifPermission === "granted" ? PALETTE.success : PALETTE.royalBright, fontWeight: "900", fontSize: 12 }}>
+              {notifPermission === "granted" ? "TEST ›" : "ALLOW ›"}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.profMenuRow} onPress={toggleDarkMode}>
+            <View style={[styles.profMenuIconWrap, { backgroundColor: darkMode ? "#1E293B" : "#E0E7FF" }]}>
+              <Image source={ICON_UI_GLOBE} style={{ width: 20, height: 20 }} resizeMode="contain" />
+            </View>
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text style={styles.profMenuTitle}>Night Study Dark Mode</Text>
+              <Text style={styles.profMenuSub}>Eye-safe dark theme for late-night study</Text>
+            </View>
+            <Text style={{ color: darkMode ? PALETTE.success : PALETTE.royalBright, fontWeight: "900", fontSize: 12 }}>
+              {darkMode ? "ON ›" : "OFF ›"}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.profMenuRow} onPress={() => setScreen("offline_vault")}>
+            <View style={[styles.profMenuIconWrap, { backgroundColor: "#E0E7FF" }]}>
+              <Image source={ICON_TOOL_NOTES} style={{ width: 20, height: 20 }} resizeMode="contain" />
+            </View>
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text style={styles.profMenuTitle}>Offline Revision Vault</Text>
+              <Text style={styles.profMenuSub}>Bina internet saved notes &amp; doubts padhein</Text>
+            </View>
+            <Text style={{ color: PALETTE.royalBright, fontWeight: "800" }}>{offlineItems.length} ›</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.profMenuRow} onPress={() => setScreen("support")}>
+            <View style={[styles.profMenuIconWrap, { backgroundColor: "#DCFCE7" }]}>
+              <Image source={ICON_UI_SETTINGS} style={{ width: 20, height: 20 }} resizeMode="contain" />
+            </View>
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <Text style={styles.profMenuTitle}>1-Tap Direct Support</Text>
+              <Text style={styles.profMenuSub}>WhatsApp Direct + Fast Helpdesk Ticket</Text>
+            </View>
+            <Text style={{ color: PALETTE.success, fontWeight: "800" }}>Open ›</Text>
           </TouchableOpacity>
           <View style={[styles.profMenuRow, { borderBottomWidth: 0 }]}>
             <View style={[styles.profMenuIconWrap, { backgroundColor: "#DCFCE7" }]}>
@@ -2210,7 +2800,7 @@ export default function App() {
                   </View>
                 ))}
 
-                {!!subMsg && <Text style={[styles.errorText, { marginTop: 8 }]}>{subMsg}</Text>}
+                {!!orderNotice && <Text style={[styles.noticeText, { marginTop: 8 }]}>{orderNotice}</Text>}
 
                 <TouchableOpacity
                   style={[styles.goldCta, { marginTop: 16, width: "100%", alignItems: "center" }]}
@@ -2278,6 +2868,454 @@ export default function App() {
     );
   };
 
+  // ── MONTHLY LIVE MEGA PRIZE TEST (1-DAY ADVANCE FORM GATE + LIVE CBT) ────
+  const renderMonthlyLive = () => {
+    const lt = mlData?.live_test;
+    const isReg = Boolean(mlData?.is_registered);
+    const canReg = Boolean(mlData?.can_register);
+    const canJoin = Boolean(mlData?.can_join_live_test);
+    const hasSubmitted = Boolean(mlData?.has_submitted);
+    const regInfo = mlData?.registration;
+    const myRes = mlData?.my_result;
+    const lb: any[] = Array.isArray(mlData?.leaderboard) ? mlData.leaderboard : [];
+
+    // Active Live CBT Exam View (ONLY reachable after registered student clicks Join Live Test)
+    if (mlActiveQuestions.length > 0) {
+      const q = mlActiveQuestions[mlCurrentIdx] || mlActiveQuestions[0];
+      const qid = String(q?.id || `q_${mlCurrentIdx + 1}`);
+      const opts = q?.options || {};
+      const mins = Math.floor(mlSecondsLeft / 60);
+      const secs = mlSecondsLeft % 60;
+      const answeredCount = Object.keys(mlAnswers).length;
+
+      return (
+        <ScrollView style={{ flex: 1, backgroundColor: PALETTE.bg }} contentContainerStyle={{ paddingBottom: 110 }}>
+          <View style={styles.subHeader}>
+            <Text style={styles.subHeaderTitle}>Live Exam • Q {mlCurrentIdx + 1}/{mlActiveQuestions.length}</Text>
+            <View style={{ backgroundColor: "#DC2626", paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 }}>
+              <Text style={{ color: "#FFF", fontWeight: "900", fontSize: 12 }}>
+                {String(mins).padStart(2, "0")}:{String(secs).padStart(2, "0")}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.bodyPad}>
+            <View style={styles.card}>
+              <Text style={{ color: PALETTE.royalBright, fontWeight: "800", fontSize: 11 }}>
+                {q?.subject || "Monthly Live Exam"} • Answered: {answeredCount}/{mlActiveQuestions.length}
+              </Text>
+              <Text style={{ color: PALETTE.ink, fontSize: 16, fontWeight: "800", marginTop: 8, lineHeight: 24 }}>
+                Q{mlCurrentIdx + 1}. {q?.question}
+              </Text>
+              {["A", "B", "C", "D"].map((optKey) => {
+                const label = opts[optKey];
+                if (!label) return null;
+                const picked = mlAnswers[qid] === optKey;
+                return (
+                  <TouchableOpacity
+                    key={optKey}
+                    style={[
+                      styles.menuRow,
+                      {
+                        marginTop: 10,
+                        borderRadius: 12,
+                        borderWidth: 1.5,
+                        borderColor: picked ? PALETTE.royalBright : "#E2E8F0",
+                        backgroundColor: picked ? "#EFF6FF" : "#FFFFFF",
+                        paddingHorizontal: 12,
+                      },
+                    ]}
+                    onPress={() => setMlAnswers((prev) => ({ ...prev, [qid]: optKey }))}
+                  >
+                    <Text style={{ fontWeight: "900", color: picked ? PALETTE.royalBright : PALETTE.slate, marginRight: 10 }}>
+                      {optKey}.
+                    </Text>
+                    <Text style={{ flex: 1, color: PALETTE.ink, fontWeight: picked ? "800" : "600", fontSize: 14 }}>{label}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+
+              <View style={{ flexDirection: "row", marginTop: 18 }}>
+                <TouchableOpacity
+                  style={[styles.whiteOutlineBtn, { flex: 1, marginRight: 8, opacity: mlCurrentIdx === 0 ? 0.5 : 1 }]}
+                  disabled={mlCurrentIdx === 0}
+                  onPress={() => setMlCurrentIdx((i) => Math.max(0, i - 1))}
+                >
+                  <Text style={{ color: PALETTE.slate, fontWeight: "800" }}>← Prev</Text>
+                </TouchableOpacity>
+                {mlCurrentIdx < mlActiveQuestions.length - 1 ? (
+                  <TouchableOpacity
+                    style={[styles.primaryBtn, { flex: 1 }]}
+                    onPress={() => setMlCurrentIdx((i) => Math.min(mlActiveQuestions.length - 1, i + 1))}
+                  >
+                    <Text style={styles.primaryBtnText}>Next →</Text>
+                  </TouchableOpacity>
+                ) : (
+                  <TouchableOpacity
+                    style={[styles.goldCta, { flex: 1, alignItems: "center" }]}
+                    disabled={mlSubmitting}
+                    onPress={handleMonthlyLiveSubmit}
+                  >
+                    <Text style={styles.goldCtaText}>{mlSubmitting ? "Submitting..." : "Submit Live Test →"}</Text>
+                  </TouchableOpacity>
+                )}
+              </View>
+            </View>
+          </View>
+        </ScrollView>
+      );
+    }
+
+    return (
+      <ScrollView style={{ flex: 1, backgroundColor: PALETTE.bg }} contentContainerStyle={{ paddingBottom: 110 }}>
+        <View style={styles.subHeader}>
+          <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+          <Text style={styles.subHeaderTitle}>Monthly Live Prize Test</Text>
+          <TouchableOpacity
+            onPress={() => {
+              setMlLoading(true);
+              mobileApi.monthlyLiveCurrent().then((r) => {
+                setMlLoading(false);
+                if (r.success && r.data) setMlData(r.data);
+              });
+            }}
+          >
+            <Text style={{ color: PALETTE.gold, fontWeight: "900", fontSize: 12 }}>Refresh</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={styles.bodyPad}>
+          {mlLoading && !mlData ? (
+            <ActivityIndicator size="large" color={PALETTE.royalBright} style={{ marginTop: 40 }} />
+          ) : (
+            <>
+              {/* Top Cash Prize Podium Hero */}
+              <View style={[styles.liveHeroCard, { backgroundColor: "#1E1B4B" }]}>
+                <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+                  <View style={[styles.liveBadgePill, { backgroundColor: canJoin ? "#16A34A" : "#DC2626" }]}>
+                    <View style={styles.liveRedDot} />
+                    <Text style={styles.liveBadgeText}>{canJoin ? "EXAM IS LIVE NOW" : "MONTHLY MEGA PRIZE TEST"}</Text>
+                  </View>
+                  <Text style={{ color: "#CBD5E1", fontSize: 11, fontWeight: "800" }}>
+                    {lt?.total_registered ?? 0} Registered
+                  </Text>
+                </View>
+
+                <Text style={[styles.liveHeroTitle, { marginTop: 10 }]}>
+                  {lt?.title || "Monthly All-India Live Mega Prize Test"}
+                </Text>
+
+                {/* 3 Cash Prize Boxes */}
+                <View style={{ flexDirection: "row", marginTop: 12 }}>
+                  <View style={{ flex: 1, backgroundColor: "rgba(250,204,21,0.18)", borderRadius: 10, padding: 8, marginRight: 6, alignItems: "center", borderWidth: 1, borderColor: "#FACC15" }}>
+                    <Text style={{ color: "#FDE047", fontSize: 10, fontWeight: "800" }}>RANK 1</Text>
+                    <Text style={{ color: "#FFF", fontSize: 15, fontWeight: "900" }}>₹{Math.round(Number(lt?.prize_rank_1_inr || 50000))}</Text>
+                  </View>
+                  <View style={{ flex: 1, backgroundColor: "rgba(255,255,255,0.12)", borderRadius: 10, padding: 8, marginRight: 6, alignItems: "center" }}>
+                    <Text style={{ color: "#E2E8F0", fontSize: 10, fontWeight: "800" }}>RANK 2</Text>
+                    <Text style={{ color: "#FFF", fontSize: 15, fontWeight: "900" }}>₹{Math.round(Number(lt?.prize_rank_2_inr || 25000))}</Text>
+                  </View>
+                  <View style={{ flex: 1, backgroundColor: "rgba(251,146,60,0.18)", borderRadius: 10, padding: 8, alignItems: "center" }}>
+                    <Text style={{ color: "#FDBA74", fontSize: 10, fontWeight: "800" }}>RANK 3</Text>
+                    <Text style={{ color: "#FFF", fontSize: 15, fontWeight: "900" }}>₹{Math.round(Number(lt?.prize_rank_3_inr || 10000))}</Text>
+                  </View>
+                </View>
+
+                <Text style={{ color: "#CBD5E1", fontSize: 11.5, marginTop: 10 }}>
+                  Form Cutoff (1 Day Before): {formatNiceDateTime(lt?.registration_closes_at)}
+                </Text>
+                <Text style={{ color: "#FDE68A", fontSize: 11.5, marginTop: 2, fontWeight: "700" }}>
+                  Live Exam Start: {formatNiceDateTime(lt?.exam_starts_at)} • {lt?.duration_minutes || 20} Min
+                </Text>
+              </View>
+
+              {!!mlData?.phase_message && (
+                <View style={[styles.card, { marginTop: 12, backgroundColor: "#EFF6FF", borderColor: "#93C5FD", borderWidth: 1 }]}>
+                  <Text style={{ color: "#1E3A8A", fontWeight: "700", fontSize: 13, lineHeight: 19 }}>{mlData.phase_message}</Text>
+                </View>
+              )}
+
+              {!!mlMsg && <Text style={[styles.noticeText, { marginTop: 8 }]}>{mlMsg}</Text>}
+
+              {/* GATE 1: NOT REGISTERED & FORM OPEN -> SHOW 1-DAY ADVANCE REGISTRATION FORM (NO JOIN BUTTON!) */}
+              {!isReg && canReg && (
+                <View style={[styles.card, { marginTop: 14 }]}>
+                  <Text style={styles.secTitle}>1-Day Advance Exam Registration Form</Text>
+                  <Text style={{ color: PALETTE.slate, fontSize: 12, marginTop: 4, marginBottom: 10 }}>
+                    Exam se kam se kam 1 din pehle ye form bharna zaroori hai. Jo form bharega sirf usi ko Live Test join karne ka option dikhega.
+                  </Text>
+                  <TextInput style={styles.input} placeholder="Student Full Name" value={mlRegName} onChangeText={setMlRegName} />
+                  <TextInput style={styles.input} placeholder="10-Digit Mobile Number" keyboardType="phone-pad" maxLength={10} value={mlRegPhone} onChangeText={setMlRegPhone} />
+                  <TextInput style={styles.input} placeholder="Target Exam (e.g. BPSC, Bihar Board, SSC, Railway)" value={mlRegExam} onChangeText={setMlRegExam} />
+                  <TextInput style={styles.input} placeholder="District & State (e.g. Motihari, Bihar)" value={mlRegDistrict} onChangeText={setMlRegDistrict} />
+                  <TouchableOpacity
+                    style={[styles.goldCta, { marginTop: 8, width: "100%", alignItems: "center" }]}
+                    disabled={mlSubmitting}
+                    onPress={handleMonthlyLiveRegister}
+                  >
+                    <Text style={styles.goldCtaText}>{mlSubmitting ? "Submitting Form..." : "Submit Registration Form & Get Admit Card →"}</Text>
+                  </TouchableOpacity>
+                </View>
+              )}
+
+              {/* GATE 2: NOT REGISTERED & FORM CLOSED -> STRICTLY BLOCKED (NO JOIN BUTTON!) */}
+              {!isReg && !canReg && (
+                <View style={[styles.card, { marginTop: 14, borderColor: "#EF4444", borderWidth: 1.5, backgroundColor: "#FEF2F2" }]}>
+                  <Text style={[styles.secTitle, { color: "#B91C1C" }]}>Registration Closed — Live Test Locked</Text>
+                  <Text style={{ color: "#7F1D1D", marginTop: 6, lineHeight: 20 }}>
+                    Aapne 1 din pehle Exam Registration Form nahi bhara tha, isliye is mahine ka Join Live Test option locked hai. Agle mahine ke Monthly Live Test me samay se pehle form zaroor bharein!
+                  </Text>
+                </View>
+              )}
+
+              {/* GATE 3: REGISTERED STUDENT -> DIGITAL ADMIT CARD + JOIN LIVE TEST BUTTON (ONLY FOR REGISTERED!) */}
+              {isReg && regInfo && (
+                <View style={[styles.card, { marginTop: 14, borderColor: "#16A34A", borderWidth: 1.5 }]}>
+                  <Text style={[styles.secTitle, { color: "#15803D" }]}>Verified Digital Admit Card</Text>
+                  <View style={styles.liveDetailBox}>
+                    <Text style={styles.liveDetailLine}>Admit Card No: <Text style={{ fontWeight: "900", color: PALETTE.royalBright }}>{regInfo.admit_card_no}</Text></Text>
+                    <Text style={styles.liveDetailLine}>Student Name: <Text style={{ fontWeight: "900", color: PALETTE.ink }}>{regInfo.full_name}</Text></Text>
+                    <Text style={styles.liveDetailLine}>Mobile: <Text style={{ fontWeight: "800", color: PALETTE.ink }}>{regInfo.phone}</Text></Text>
+                    <Text style={styles.liveDetailLine}>Target Exam: <Text style={{ fontWeight: "800", color: PALETTE.ink }}>{regInfo.target_exam}</Text></Text>
+                  </View>
+
+                  {canJoin && !hasSubmitted && (
+                    <TouchableOpacity
+                      style={[styles.goldCta, { marginTop: 14, width: "100%", alignItems: "center", backgroundColor: "#16A34A" }]}
+                      disabled={mlSubmitting}
+                      onPress={handleMonthlyLiveJoin}
+                    >
+                      <Text style={[styles.goldCtaText, { color: "#FFFFFF" }]}>
+                        {mlSubmitting ? "Starting Live Exam..." : "JOIN LIVE TEST NOW →"}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
+
+                  {!canJoin && !hasSubmitted && (
+                    <View style={{ backgroundColor: "#FEF3C7", padding: 10, borderRadius: 10, marginTop: 12 }}>
+                      <Text style={{ color: "#92400E", fontWeight: "800", fontSize: 12 }}>
+                        Exam start hote hi ({formatNiceDateTime(lt?.exam_starts_at)}) yahi par "JOIN LIVE TEST NOW" button active ho jayega.
+                      </Text>
+                    </View>
+                  )}
+                </View>
+              )}
+
+              {/* SUBMITTED SCORECARD */}
+              {hasSubmitted && myRes && (
+                <View style={[styles.card, { marginTop: 14, backgroundColor: "#ECFDF5", borderColor: "#10B981", borderWidth: 1.5 }]}>
+                  <Text style={[styles.secTitle, { color: "#065F46" }]}>Your Monthly Live Test Scorecard</Text>
+                  <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 10 }}>
+                    <Text style={{ fontWeight: "900", fontSize: 18, color: "#047857" }}>Score: {myRes.score} / {myRes.max_score}</Text>
+                    <Text style={{ fontWeight: "900", fontSize: 18, color: PALETTE.royalBright }}>Rank #{myRes.rank || "-"}</Text>
+                  </View>
+                  <Text style={{ color: "#065F46", fontSize: 12.5, marginTop: 4 }}>
+                    Accuracy: {myRes.percentage}% • Correct: {myRes.correct_count} • Wrong: {myRes.wrong_count} • Time: {myRes.time_taken_seconds}s
+                  </Text>
+                </View>
+              )}
+
+              {/* LIVE MONTHLY PRIZE WINNERS LEADERBOARD */}
+              <View style={[styles.card, { marginTop: 14 }]}>
+                <Text style={styles.secTitle}>Live Monthly Prize Leaderboard</Text>
+                {lb.length === 0 ? (
+                  <Text style={{ color: PALETTE.slate, marginTop: 6, lineHeight: 20 }}>
+                    Jaise hi registered students Live Test submit karenge, Top 3 Cash Prize Winners (₹50,000 / ₹25,000 / ₹10,000) yahan live dikhenge!
+                  </Text>
+                ) : (
+                  lb.map((row) => (
+                    <View key={`${row.rank}_${row.admit_card_no}`} style={styles.profMenuRow}>
+                      <View style={[styles.taskNumCircle, { backgroundColor: row.rank === 1 ? "#EAB308" : row.rank === 2 ? "#64748B" : row.rank === 3 ? "#EA580C" : PALETTE.royalBright }]}>
+                        <Text style={styles.taskNumText}>{row.rank}</Text>
+                      </View>
+                      <View style={{ flex: 1, marginLeft: 10 }}>
+                        <Text style={styles.profMenuTitle}>{row.student_name}{row.is_me ? " (You)" : ""}</Text>
+                        <Text style={styles.profMenuSub}>{row.admit_card_no} • {row.score}/{row.max_score} ({row.percentage}%)</Text>
+                      </View>
+                      {Number(row.prize_inr || 0) > 0 && (
+                        <Text style={{ color: "#15803D", fontWeight: "900", fontSize: 12 }}>₹{Math.round(Number(row.prize_inr))}</Text>
+                      )}
+                    </View>
+                  ))
+                )}
+              </View>
+            </>
+          )}
+        </View>
+      </ScrollView>
+    );
+  };
+
+  // ── 100% TOPPER / SELECTION FEE-BACK GUARANTEE ────────────────────────────
+  const renderFeeRefund = () => {
+    const paidInr = Number(feeRefundData?.total_paid_inr || 0);
+    const mocksDone = Number(feeRefundData?.mock_tests_completed || 0);
+    const minMocks = Number(feeRefundData?.min_mock_tests_required || 15);
+    const progPct = Number(feeRefundData?.progress_percent || 0);
+    const myClaims: any[] = Array.isArray(feeRefundData?.my_claims) ? feeRefundData.my_claims : [];
+    const hallOfFame: any[] = Array.isArray(feeRefundData?.hall_of_fame) ? feeRefundData.hall_of_fame : [];
+    const rules: string[] = Array.isArray(feeRefundData?.rules) && feeRefundData.rules.length > 0
+      ? feeRefundData.rules
+      : [
+          "Competitive Exams: Final Merit List / Selection par 100% paid subscription fees refund.",
+          "Board Exams (Class 10/12): 90%+ marks ya State/District Topper par 100% fees refund.",
+          "Minimum 15 CBT Mock Tests complete + Official Roll Number Admin verification zaroori hai.",
+        ];
+
+    return (
+      <ScrollView style={{ flex: 1, backgroundColor: PALETTE.bg }} contentContainerStyle={{ paddingBottom: 110 }}>
+        <View style={styles.subHeader}>
+          <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+          <Text style={styles.subHeaderTitle}>100% Fee-Back Guarantee</Text>
+          <View style={{ width: 24 }} />
+        </View>
+
+        <View style={styles.bodyPad}>
+          {/* Hero Guarantee Card */}
+          <View style={[styles.liveHeroCard, { backgroundColor: PALETTE.royalDeep }]}>
+            <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between" }}>
+              <View style={[styles.liveBadgePill, { backgroundColor: "#16A34A" }]}>
+                <Text style={styles.liveBadgeText}>ZERO-RISK STUDY GUARANTEE</Text>
+              </View>
+              <Text style={{ color: PALETTE.gold, fontWeight: "900", fontSize: 16 }}>100% REFUND</Text>
+            </View>
+            <View style={{ flexDirection: "row", alignItems: "center", marginTop: 12 }}>
+              <Image source={ICON_UI_CROWN} style={{ width: 48, height: 48, marginRight: 12 }} resizeMode="contain" />
+              <View style={{ flex: 1 }}>
+                <Text style={styles.liveHeroTitle}>Exam Nikalo Ya Top Karo — Poori Fees Wapas!</Text>
+                <Text style={styles.liveHeroSub}>
+                  Aapne STUDYVERSE AI subscription me jitna bhi paisa lagaya hai, selection/topper verify hote hi seedha aapke UPI me 100% refund!
+                </Text>
+              </View>
+            </View>
+          </View>
+
+          {/* Live Eligibility & Refundable Amount Tracker */}
+          <View style={[styles.card, { marginTop: 14 }]}>
+            <Text style={styles.secTitle}>Aapka Live Fee-Back Meter</Text>
+            <View style={{ flexDirection: "row", justifyContent: "space-between", marginTop: 10 }}>
+              <View style={{ flex: 1, backgroundColor: "#ECFDF5", padding: 12, borderRadius: 12, marginRight: 8 }}>
+                <Text style={{ color: "#065F46", fontSize: 11, fontWeight: "800" }}>VERIFIED PAID FEES</Text>
+                <Text style={{ color: "#047857", fontSize: 22, fontWeight: "900", marginTop: 2 }}>₹{paidInr}</Text>
+              </View>
+              <View style={{ flex: 1, backgroundColor: "#EFF6FF", padding: 12, borderRadius: 12 }}>
+                <Text style={{ color: "#1E40AF", fontSize: 11, fontWeight: "800" }}>MOCK TEST PROGRESS</Text>
+                <Text style={{ color: "#1D4ED8", fontSize: 22, fontWeight: "900", marginTop: 2 }}>{mocksDone} / {minMocks}</Text>
+              </View>
+            </View>
+            <View style={{ height: 8, backgroundColor: "#E2E8F0", borderRadius: 6, marginTop: 12, overflow: "hidden" }}>
+              <View style={{ width: `${Math.max(4, progPct)}%`, height: 8, backgroundColor: "#16A34A", borderRadius: 6 }} />
+            </View>
+            <View style={{ flexDirection: "row", marginTop: 12 }}>
+              <TouchableOpacity
+                style={[styles.goldCta, { flex: 1, alignItems: "center", marginRight: 8 }]}
+                onPress={handleShareSelectionPledge}
+              >
+                <Text style={styles.goldCtaText}>Share Pledge</Text>
+              </TouchableOpacity>
+              {paidInr <= 0 && (
+                <TouchableOpacity
+                  style={[styles.primaryBtn, { flex: 1, alignItems: "center" }]}
+                  onPress={() => setScreen("subscription")}
+                >
+                  <Text style={styles.primaryBtnText}>Unlock Plan</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          </View>
+
+          {/* Transparent Rules */}
+          <View style={[styles.card, { marginTop: 14 }]}>
+            <Text style={styles.secTitle}>Simple & Transparent Rules (T&C)</Text>
+            {rules.map((rl, idx) => (
+              <View key={idx} style={styles.coachTipRow}>
+                <View style={[styles.taskNumCircle, { backgroundColor: PALETTE.royalBright }]}>
+                  <Text style={styles.taskNumText}>{idx + 1}</Text>
+                </View>
+                <Text style={{ flex: 1, marginLeft: 10, color: PALETTE.ink, fontSize: 13, lineHeight: 19, fontWeight: "600" }}>{rl}</Text>
+              </View>
+            ))}
+          </View>
+
+          {/* Claim Fee Refund Form */}
+          <View style={[styles.card, { marginTop: 14 }]}>
+            <Text style={styles.secTitle}>Result Aa Gaya? Claim 100% Fee Refund</Text>
+            <View style={{ flexDirection: "row", marginTop: 10, marginBottom: 10 }}>
+              <TouchableOpacity
+                style={[styles.pillBtn, refundExamType === "competitive" && styles.pillBtnActive, { marginRight: 8 }]}
+                onPress={() => setRefundExamType("competitive")}
+              >
+                <Text style={[styles.pillText, refundExamType === "competitive" && styles.pillTextActive]}>Competitive Exam</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.pillBtn, refundExamType === "board" && styles.pillBtnActive]}
+                onPress={() => setRefundExamType("board")}
+              >
+                <Text style={[styles.pillText, refundExamType === "board" && styles.pillTextActive]}>Board (90%+)</Text>
+              </TouchableOpacity>
+            </View>
+
+            <TextInput style={styles.input} placeholder="Exam Name (e.g. BPSC, Bihar Board Class 10, SSC CGL)" value={refundExamName} onChangeText={setRefundExamName} />
+            <TextInput style={styles.input} placeholder="Official Roll Number" value={refundRollNo} onChangeText={setRefundRollNo} />
+            <TextInput style={styles.input} placeholder="Rank / Percentage (e.g. Selected Rank 42 ya 94.4%)" value={refundScoreRank} onChangeText={setRefundScoreRank} />
+            <TextInput style={styles.input} placeholder="Your UPI ID for Refund (e.g. name@ybl)" value={refundUpi} onChangeText={setRefundUpi} autoCapitalize="none" />
+            <TextInput style={styles.input} placeholder="Admit Card / Marksheet Drive Link (Optional)" value={refundProofUrl} onChangeText={setRefundProofUrl} autoCapitalize="none" />
+            <TextInput style={styles.input} placeholder="Apna Success Message (Toppers Wall ke liye)" value={refundQuote} onChangeText={setRefundQuote} />
+
+            {!!refundMsg && <Text style={[styles.noticeText, { marginBottom: 8 }]}>{refundMsg}</Text>}
+
+            <TouchableOpacity
+              style={[styles.primaryBtn, { marginTop: 6 }]}
+              onPress={handleSubmitFeeRefund}
+              disabled={refundSubmitting}
+            >
+              <Text style={styles.primaryBtnText}>{refundSubmitting ? "Submitting Claim..." : "Submit 100% Fee Refund Claim →"}</Text>
+            </TouchableOpacity>
+          </View>
+
+          {/* My Submitted Claims */}
+          {myClaims.length > 0 && (
+            <View style={[styles.card, { marginTop: 14 }]}>
+              <Text style={styles.secTitle}>My Refund Claims</Text>
+              {myClaims.map((c) => (
+                <View key={c.id} style={styles.menuRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.menuRowText}>{c.exam_name} ({c.score_or_rank})</Text>
+                    <Text style={{ color: PALETTE.muted, fontSize: 11 }}>
+                      Roll: {c.roll_number} • ₹{c.calculated_refund_inr}{c.payout_utr ? ` • UTR: ${c.payout_utr}` : ""}
+                    </Text>
+                  </View>
+                  <Text style={{ color: c.status === "paid" || c.status === "approved" ? PALETTE.success : PALETTE.royalBright, fontWeight: "900", fontSize: 12 }}>
+                    {String(c.status || "pending").toUpperCase()}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          )}
+
+          {/* Real Verified Hall of Fame (Zero Fake Data) */}
+          <View style={[styles.card, { marginTop: 14 }]}>
+            <Text style={styles.secTitle}>Verified Fee-Back Winners (Hall of Fame)</Text>
+            {hallOfFame.length === 0 ? (
+              <Text style={{ color: PALETTE.slate, marginTop: 6, lineHeight: 20 }}>
+                Abhi naya batch chal raha hai — STUDYVERSE AI ke pehle Verified Topper baniye aur apni 100% fees wapas le jaiye!
+              </Text>
+            ) : (
+              hallOfFame.map((w) => (
+                <View key={w.id} style={styles.profMenuRow}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.profMenuTitle}>{w.student_name} • {w.exam_name}</Text>
+                    <Text style={styles.profMenuSub}>{w.score_or_rank}{w.quote ? ` — "${w.quote}"` : ""}</Text>
+                  </View>
+                  <Text style={{ color: PALETTE.success, fontWeight: "900" }}>₹{w.refunded_inr} Refunded</Text>
+                </View>
+              ))
+            )}
+          </View>
+        </View>
+      </ScrollView>
+    );
+  };
+
   const renderSubscription = () => (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingBottom: 100 }}>
       <View style={styles.subHeader}>
@@ -2286,6 +3324,24 @@ export default function App() {
         <View style={{ width: 24 }} />
       </View>
       <View style={styles.bodyPad}>
+        <View style={[styles.card, { marginBottom: 10, backgroundColor: "#EFF6FF", borderColor: "#BFDBFE" }]}>
+          <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+            <View style={{ flex: 1, marginRight: 8 }}>
+              <Text style={{ fontWeight: "900", color: PALETTE.royalDeep, fontSize: 13 }}>Chhoota Hua Kaam Auto-Adjust</Text>
+              <Text style={{ fontSize: 11.5, color: PALETTE.muted }}>Missed study tasks ko 1 tap me kal ke timetable me shift karein.</Text>
+            </View>
+            <TouchableOpacity
+              style={[styles.primaryBtn, { paddingHorizontal: 12, paddingVertical: 8 }]}
+              onPress={async () => {
+                const r = await mobileApi.plannerAutoReschedule();
+                if (r.success && r.data) setReschedMsg(String(r.data.message || "Adjusted!"));
+              }}
+            >
+              <Text style={{ color: "#FFF", fontWeight: "900", fontSize: 11.5 }}>Auto-Adjust</Text>
+            </TouchableOpacity>
+          </View>
+          {!!reschedMsg && <Text style={{ color: "#15803D", fontSize: 12, marginTop: 6, fontWeight: "700" }}>{reschedMsg}</Text>}
+        </View>
         <View style={[styles.card, { backgroundColor: PALETTE.royalDeep, borderColor: PALETTE.gold }]}>
           <Text style={{ color: PALETTE.gold, fontWeight: "900", fontSize: 13 }}>ACTIVE PLAN</Text>
           <Text style={{ color: "#FFF", fontSize: 22, fontWeight: "900", marginTop: 4 }}>
@@ -2295,6 +3351,21 @@ export default function App() {
             Today's AI Tickets: {mySub?.daily_ai_tickets_remaining ?? 5} / {mySub?.daily_ai_tickets_limit ?? 5} left
           </Text>
         </View>
+
+        <TouchableOpacity
+          style={[styles.card, { backgroundColor: "#FFFBEB", borderColor: "#F59E0B", borderWidth: 1.5 }]}
+          onPress={() => setScreen("fee_refund")}
+        >
+          <View style={{ flexDirection: "row", alignItems: "center" }}>
+            <Image source={ICON_UI_CROWN} style={{ width: 28, height: 28, marginRight: 10 }} resizeMode="contain" />
+            <View style={{ flex: 1 }}>
+              <Text style={{ color: "#92400E", fontWeight: "900", fontSize: 13 }}>100% FEE-BACK GUARANTEE (T&C)</Text>
+              <Text style={{ color: "#78350F", fontSize: 12, marginTop: 2 }}>
+                Exam nikalne ya Board me 90%+ aane par poori paid fees wapas! Tap karke rules dekhein ›
+              </Text>
+            </View>
+          </View>
+        </TouchableOpacity>
 
         {!!orderNotice && <Text style={styles.noticeText}>{orderNotice}</Text>}
 
@@ -2310,11 +3381,7 @@ export default function App() {
             </Text>
             <TouchableOpacity
               style={[styles.primaryBtn, { marginTop: 10, paddingVertical: 10 }]}
-              onPress={async () => {
-                setOrderNotice("Creating secure Razorpay order...");
-                const r = await mobileApi.createRazorpayOrder(p.slug);
-                setOrderNotice(r.success ? (r.data?.notice || "Order created!") : (r.error?.message || "Order error."));
-              }}
+              onPress={() => handleStartPlanPurchase(p.slug)}
             >
               <Text style={styles.primaryBtnText}>Activate {p.name} →</Text>
             </TouchableOpacity>
@@ -2336,11 +3403,737 @@ export default function App() {
     </ScrollView>
   );
 
+  const renderOfflineVault = () => {
+    const filtered = offlineFilter === "all"
+      ? offlineItems
+      : offlineItems.filter((it) => it.item_type === offlineFilter);
+    return (
+      <ScrollView
+        style={{ flex: 1, backgroundColor: darkMode ? "#0B1120" : PALETTE.bg }}
+        contentContainerStyle={{ paddingBottom: 100 }}
+      >
+        <View style={styles.subHeader}>
+          <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+          <Text style={styles.subHeaderTitle}>Offline Revision Vault</Text>
+          <TouchableOpacity onPress={toggleDarkMode}>
+            <Text style={{ color: PALETTE.gold, fontWeight: "900", fontSize: 12 }}>{darkMode ? "LIGHT" : "DARK"}</Text>
+          </TouchableOpacity>
+        </View>
+        <View style={styles.bodyPad}>
+          <View style={[styles.card, { backgroundColor: darkMode ? "#131C31" : "#FFFFFF", borderColor: darkMode ? "#1E293B" : PALETTE.border }]}>
+            <Text style={[styles.secTitle, darkMode && { color: "#F1F5F9" }]}>Quick Offline Note Save Karein</Text>
+            <Text style={{ color: darkMode ? "#94A3B8" : PALETTE.muted, fontSize: 12, marginTop: 2, marginBottom: 8 }}>
+              Phone me locally save hota hai — gaav ya slow internet me bhi bina buffer ke padhein.
+            </Text>
+            <TextInput
+              style={[styles.input, darkMode && { backgroundColor: "#0F172A", color: "#F1F5F9", borderColor: "#334155" }]}
+              placeholder="Title (e.g. Bihar GK Important Dates)"
+              placeholderTextColor={PALETTE.muted}
+              value={offlineNoteTitle}
+              onChangeText={setOfflineNoteTitle}
+            />
+            <TextInput
+              style={[styles.input, { minHeight: 68, textAlignVertical: "top" }, darkMode && { backgroundColor: "#0F172A", color: "#F1F5F9", borderColor: "#334155" }]}
+              placeholder="Short notes ya important formula likhein..."
+              placeholderTextColor={PALETTE.muted}
+              multiline
+              value={offlineNoteBody}
+              onChangeText={setOfflineNoteBody}
+            />
+            {!!offlineMsg && <Text style={{ color: PALETTE.success, fontSize: 12, marginBottom: 6 }}>{offlineMsg}</Text>}
+            <TouchableOpacity
+              style={styles.primaryBtn}
+              onPress={async () => {
+                if (!offlineNoteTitle.trim() || !offlineNoteBody.trim()) {
+                  setOfflineMsg("Title aur note dono likhein.");
+                  return;
+                }
+                await saveToOfflineVault({
+                  item_type: "note",
+                  title: offlineNoteTitle.trim(),
+                  content_text: offlineNoteBody.trim(),
+                });
+                setOfflineNoteTitle("");
+                setOfflineNoteBody("");
+                setOfflineMsg("Saved! Ab ye bina internet ke bhi khulega.");
+              }}
+            >
+              <Text style={styles.primaryBtnText}>Save for Offline Study</Text>
+            </TouchableOpacity>
+          </View>
+
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 10 }}>
+            {[
+              { id: "all", label: "All Saved" },
+              { id: "doubt", label: "Photo / AI Doubts" },
+              { id: "note", label: "My Notes" },
+              { id: "wrong_mcq", label: "Wrong MCQs" },
+            ].map((f) => (
+              <TouchableOpacity
+                key={f.id}
+                style={[styles.pillBtn, offlineFilter === f.id && styles.pillBtnActive, { marginRight: 8 }]}
+                onPress={() => setOfflineFilter(f.id)}
+              >
+                <Text style={{ color: offlineFilter === f.id ? "#FFF" : PALETTE.ink, fontWeight: "800", fontSize: 12 }}>
+                  {f.label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+
+          {filtered.length === 0 ? (
+            <View style={[styles.card, darkMode && { backgroundColor: "#131C31", borderColor: "#1E293B" }]}>
+              <Text style={{ color: darkMode ? "#94A3B8" : PALETTE.muted, fontSize: 13 }}>
+                Abhi koi offline item saved nahi hai. Upar note save karein ya AI Teacher me "Save to Offline Vault" dabayein.
+              </Text>
+            </View>
+          ) : (
+            filtered.map((it) => (
+              <View
+                key={String(it.id)}
+                style={[styles.card, { marginBottom: 10, backgroundColor: darkMode ? "#131C31" : "#FFFFFF", borderColor: darkMode ? "#1E293B" : PALETTE.border }]}
+              >
+                <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
+                  <Text style={{ fontWeight: "900", fontSize: 14, color: darkMode ? "#F1F5F9" : PALETTE.royalDeep, flex: 1 }}>
+                    {it.title}
+                  </Text>
+                  <Text style={{ fontSize: 11, fontWeight: "800", color: it.is_mastered ? PALETTE.success : PALETTE.purple }}>
+                    {it.is_mastered ? "MASTERED" : String(it.item_type || "note").toUpperCase()}
+                  </Text>
+                </View>
+                <Text style={{ color: darkMode ? "#CBD5E1" : PALETTE.ink, fontSize: 13, marginTop: 6, lineHeight: 19 }}>
+                  {it.content_text}
+                </Text>
+                <View style={{ flexDirection: "row", marginTop: 10 }}>
+                  <TouchableOpacity
+                    style={[styles.pillBtn, { marginRight: 8 }]}
+                    onPress={async () => {
+                      const updated = offlineItems.map((x) => x.id === it.id ? { ...x, is_mastered: !x.is_mastered } : x);
+                      await persistOfflineLocal(updated);
+                      if (!String(it.id).startsWith("local-")) {
+                        void mobileApi.offlineVaultToggleMastered(String(it.id));
+                      }
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: "800", color: PALETTE.royalDeep }}>
+                      {it.is_mastered ? "Unmark" : "Mark Revised"}
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={[styles.pillBtn, { backgroundColor: "#FEE2E2" }]}
+                    onPress={async () => {
+                      const remaining = offlineItems.filter((x) => x.id !== it.id);
+                      await persistOfflineLocal(remaining);
+                      if (!String(it.id).startsWith("local-")) {
+                        void mobileApi.offlineVaultDelete(String(it.id));
+                      }
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: "800", color: "#DC2626" }}>Delete</Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+            ))
+          )}
+        </View>
+      </ScrollView>
+    );
+  };
+
+  const renderSupport = () => (
+    <ScrollView
+      style={{ flex: 1, backgroundColor: darkMode ? "#0B1120" : PALETTE.bg }}
+      contentContainerStyle={{ paddingBottom: 100 }}
+    >
+      <View style={styles.subHeader}>
+        <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+        <Text style={styles.subHeaderTitle}>1-Tap Direct Support</Text>
+        <View style={{ width: 24 }} />
+      </View>
+      <View style={styles.bodyPad}>
+        <View style={[styles.card, { backgroundColor: "#DCFCE7", borderColor: "#86EFAC" }]}>
+          <Text style={{ fontWeight: "900", fontSize: 15, color: "#14532D" }}>Seedha WhatsApp Support (Fastest)</Text>
+          <Text style={{ color: "#166534", fontSize: 12.5, marginTop: 4, marginBottom: 10 }}>
+            {supportCfg?.response_sla || "Payment, plan ya live test problem par turant team se baat karein."} ({supportCfg?.support_hours || "9 AM - 9 PM IST"})
+          </Text>
+          <TouchableOpacity
+            style={[styles.primaryBtn, { backgroundColor: "#16A34A" }]}
+            onPress={() => {
+              const url = supportCfg?.whatsapp_url || "https://wa.me/919876543210?text=Namaste%20STUDYVERSE%20AI%20Support";
+              Linking.openURL(url).catch(() => ToastAndroid.show("WhatsApp open nahi ho saka.", ToastAndroid.SHORT));
+            }}
+          >
+            <Text style={styles.primaryBtnText}>Chat on WhatsApp Now →</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={[styles.card, { marginTop: 12, backgroundColor: darkMode ? "#131C31" : "#FFFFFF", borderColor: darkMode ? "#1E293B" : PALETTE.border }]}>
+          <Text style={[styles.secTitle, darkMode && { color: "#F1F5F9" }]}>In-App Helpdesk Ticket</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginVertical: 8 }}>
+            {[
+              { code: "payment", label: "Payment / UPI" },
+              { code: "plan", label: "Plan / Live Class" },
+              { code: "exam_form", label: "Live Test Form" },
+              { code: "bug", label: "App Bug" },
+              { code: "other", label: "Other" },
+            ].map((c) => (
+              <TouchableOpacity
+                key={c.code}
+                style={[styles.pillBtn, supportCat === c.code && styles.pillBtnActive, { marginRight: 8 }]}
+                onPress={() => setSupportCat(c.code)}
+              >
+                <Text style={{ color: supportCat === c.code ? "#FFF" : PALETTE.ink, fontWeight: "800", fontSize: 12 }}>{c.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+          <TextInput
+            style={[styles.input, darkMode && { backgroundColor: "#0F172A", color: "#F1F5F9", borderColor: "#334155" }]}
+            placeholder="Subject (e.g. Pro 499 plan verification)"
+            placeholderTextColor={PALETTE.muted}
+            value={supportSubject}
+            onChangeText={setSupportSubject}
+          />
+          <TextInput
+            style={[styles.input, { minHeight: 72, textAlignVertical: "top" }, darkMode && { backgroundColor: "#0F172A", color: "#F1F5F9", borderColor: "#334155" }]}
+            placeholder="Apni problem detail me likhein..."
+            placeholderTextColor={PALETTE.muted}
+            multiline
+            value={supportMessage}
+            onChangeText={setSupportMessage}
+          />
+          {!!supportNotice && <Text style={{ color: PALETTE.royalBright, fontSize: 12, marginBottom: 8, fontWeight: "700" }}>{supportNotice}</Text>}
+          <TouchableOpacity
+            style={styles.primaryBtn}
+            disabled={supportBusy}
+            onPress={async () => {
+              if (!supportSubject.trim() || !supportMessage.trim()) {
+                setSupportNotice("Subject aur message dono likhna zaroori hai.");
+                return;
+              }
+              setSupportBusy(true);
+              const r = await mobileApi.supportCreateTicket({
+                category: supportCat,
+                subject: supportSubject.trim(),
+                message: supportMessage.trim(),
+              });
+              setSupportBusy(false);
+              if (r.success && r.data?.ticket) {
+                setSupportTickets((prev) => [r.data.ticket, ...prev]);
+                setSupportSubject("");
+                setSupportMessage("");
+                setSupportNotice("Ticket submit ho gaya! Admin ka reply yahan dikhega.");
+              } else {
+                setSupportNotice(r.error?.message || "Ticket submit nahi ho saka.");
+              }
+            }}
+          >
+            <Text style={styles.primaryBtnText}>{supportBusy ? "Submitting..." : "Submit Support Ticket"}</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={[styles.card, { marginTop: 12, backgroundColor: darkMode ? "#131C31" : "#FFFFFF", borderColor: darkMode ? "#1E293B" : PALETTE.border }]}>
+          <Text style={[styles.secTitle, darkMode && { color: "#F1F5F9" }]}>Mere Support Tickets ({supportTickets.length})</Text>
+          {supportTickets.length === 0 ? (
+            <Text style={{ color: darkMode ? "#94A3B8" : PALETTE.muted, fontSize: 12.5, marginTop: 6 }}>
+              Abhi koi support ticket nahi hai.
+            </Text>
+          ) : (
+            supportTickets.map((t) => (
+              <View key={String(t.id)} style={{ borderTopWidth: 1, borderTopColor: darkMode ? "#1E293B" : "#E2E8F0", paddingTop: 10, marginTop: 10 }}>
+                <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+                  <Text style={{ fontWeight: "900", color: darkMode ? "#F1F5F9" : PALETTE.ink, flex: 1 }}>{t.subject}</Text>
+                  <Text style={{ fontWeight: "900", fontSize: 11, color: t.status === "resolved" ? PALETTE.success : PALETTE.purple }}>
+                    {String(t.status || "open").toUpperCase()}
+                  </Text>
+                </View>
+                {(t.messages || []).map((m: any) => (
+                  <View
+                    key={String(m.id)}
+                    style={{
+                      marginTop: 6,
+                      padding: 8,
+                      borderRadius: 8,
+                      backgroundColor: m.is_staff_reply ? "#DCFCE7" : (darkMode ? "#0F172A" : "#F1F5F9"),
+                    }}
+                  >
+                    <Text style={{ fontSize: 11, fontWeight: "800", color: m.is_staff_reply ? "#15803D" : PALETTE.muted }}>
+                      {m.is_staff_reply ? "STUDYVERSE Admin Reply" : "You"}
+                    </Text>
+                    <Text style={{ fontSize: 12.5, color: m.is_staff_reply ? "#14532D" : (darkMode ? "#E2E8F0" : PALETTE.ink), marginTop: 2 }}>
+                      {m.body}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            ))
+          )}
+        </View>
+      </View>
+    </ScrollView>
+  );
+
+  const renderSkills = () => {
+    const passages: Array<Record<string, any>> = skillsData?.typing_passages || [];
+    const activePassage = passages[0]?.text || "Consistent daily practice builds accuracy and speed for every competitive examination in India.";
+    const wordsTyped = typingInput.trim() ? typingInput.trim().split(/\s+/).length : 0;
+    const elapsedMin = typingStartMs ? Math.max((Date.now() - typingStartMs) / 60000, 0.05) : 0;
+    const wpm = typingStartMs && wordsTyped > 0 ? Math.round(wordsTyped / elapsedMin) : 0;
+    let correctChars = 0;
+    for (let i = 0; i < typingInput.length && i < activePassage.length; i++) {
+      if (typingInput[i] === activePassage[i]) correctChars++;
+    }
+    const accuracy = typingInput.length > 0 ? Math.round((correctChars / typingInput.length) * 100) : 100;
+
+    return (
+      <ScrollView style={{ flex: 1, backgroundColor: darkMode ? "#0B1120" : PALETTE.bg }} contentContainerStyle={{ paddingBottom: 100 }}>
+        <View style={styles.subHeader}>
+          <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+          <Text style={styles.subHeaderTitle}>{tr(appLang, "english_skills")}</Text>
+          <TouchableOpacity onPress={() => setLangModalOpen(true)}>
+            <Text style={{ color: PALETTE.gold, fontWeight: "800", fontSize: 12 }}>{appLang.toUpperCase()}</Text>
+          </TouchableOpacity>
+        </View>
+        <View style={styles.bodyPad}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+            {[
+              { id: "english", label: "Hindi→English" },
+              { id: "speaking", label: "AI Speaking" },
+              { id: "grammar", label: "Grammar & Vocab" },
+              { id: "typing", label: "Typing WPM" },
+              { id: "computer", label: "Computer GK" },
+              { id: "interview", label: "Interview Prep" },
+            ].map((tb) => (
+              <TouchableOpacity
+                key={tb.id}
+                style={[styles.pillBtn, skillsTab === tb.id && styles.pillBtnActive, { marginRight: 8 }]}
+                onPress={() => setSkillsTab(tb.id as any)}
+              >
+                <Text style={{ color: skillsTab === tb.id ? "#FFF" : PALETTE.ink, fontWeight: "800", fontSize: 12 }}>{tb.label}</Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+
+          {skillsTab === "english" && (skillsData?.hindi_to_english || []).map((l: any) => (
+            <View key={l.id} style={[styles.card, { marginBottom: 10 }]}>
+              <Text style={{ fontWeight: "900", color: PALETTE.royalDeep, fontSize: 14 }}>{l.title} ({l.level})</Text>
+              <Text style={{ color: PALETTE.ink, marginTop: 6, fontSize: 13 }}>Hindi: {l.hindi}</Text>
+              <Text style={{ color: "#15803D", fontWeight: "800", marginTop: 4, fontSize: 13.5 }}>English: {l.english}</Text>
+              <Text style={{ color: PALETTE.muted, marginTop: 4, fontSize: 12 }}>Tip: {l.grammar_tip}</Text>
+            </View>
+          ))}
+
+          {skillsTab === "speaking" && (
+            <View style={styles.card}>
+              <Text style={styles.secTitle}>AI English Speaking Partner</Text>
+              <Text style={{ color: PALETTE.muted, fontSize: 12, marginBottom: 8 }}>
+                Koi bhi English sentence likhein — AI grammar theek karega aur aapse baat karega.
+              </Text>
+              {speakLog.map((item, idx) => (
+                <View key={idx} style={{ padding: 8, borderRadius: 8, marginBottom: 6, backgroundColor: item.who === "you" ? "#DBEAFE" : "#DCFCE7" }}>
+                  <Text style={{ fontWeight: "800", fontSize: 11, color: PALETTE.royalDeep }}>{item.who === "you" ? "You" : "AI Partner"}</Text>
+                  <Text style={{ color: PALETTE.ink, fontSize: 13, marginTop: 2 }}>{item.text}</Text>
+                </View>
+              ))}
+              <TextInput
+                style={styles.input}
+                placeholder="Type sentence (e.g. I am prepare for SSC exam)"
+                value={speakInput}
+                onChangeText={setSpeakInput}
+              />
+              <TouchableOpacity
+                style={styles.primaryBtn}
+                disabled={speakBusy}
+                onPress={async () => {
+                  if (!speakInput.trim()) return;
+                  const sent = speakInput.trim();
+                  setSpeakLog((p) => [...p, { who: "you", text: sent }]);
+                  setSpeakInput("");
+                  setSpeakBusy(true);
+                  const r = await mobileApi.speakingPartner(sent);
+                  setSpeakBusy(false);
+                  if (r.success && r.data?.partner_reply) {
+                    setSpeakLog((p) => [...p, { who: "ai", text: String(r.data.partner_reply) }]);
+                  }
+                }}
+              >
+                <Text style={styles.primaryBtnText}>{speakBusy ? "Checking..." : "Practice & Get Correction"}</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {skillsTab === "grammar" && (skillsData?.grammar_vocab || []).map((g: any) => (
+            <View key={g.id} style={[styles.card, { marginBottom: 10 }]}>
+              <Text style={{ fontWeight: "900", color: PALETTE.purple, fontSize: 15 }}>{g.word} — {g.hindi_meaning}</Text>
+              <Text style={{ color: PALETTE.ink, marginTop: 4, fontSize: 13 }}>Example: {g.usage}</Text>
+              <Text style={{ color: PALETTE.muted, marginTop: 4, fontSize: 12 }}>Rule: {g.grammar_rule}</Text>
+            </View>
+          ))}
+
+          {skillsTab === "typing" && (
+            <View style={styles.card}>
+              <Text style={styles.secTitle}>Live Typing Practice (SSC / CPCT)</Text>
+              <View style={{ flexDirection: "row", justifyContent: "space-between", marginVertical: 8, padding: 10, borderRadius: 10, backgroundColor: "#EFF6FF" }}>
+                <Text style={{ fontWeight: "900", color: PALETTE.royalDeep }}>Speed: {wpm} WPM</Text>
+                <Text style={{ fontWeight: "900", color: accuracy >= 90 ? "#15803D" : "#D97706" }}>Accuracy: {accuracy}%</Text>
+              </View>
+              <Text style={{ color: PALETTE.ink, fontSize: 13.5, lineHeight: 20, padding: 10, backgroundColor: "#F8FAFC", borderRadius: 8, marginBottom: 10 }}>
+                {activePassage}
+              </Text>
+              <TextInput
+                style={[styles.input, { minHeight: 80, textAlignVertical: "top" }]}
+                multiline
+                placeholder="Start typing the passage above..."
+                value={typingInput}
+                onChangeText={(txt) => {
+                  if (!typingStartMs && txt.length > 0) setTypingStartMs(Date.now());
+                  setTypingInput(txt);
+                }}
+              />
+              <TouchableOpacity style={styles.whiteOutlineBtn} onPress={() => { setTypingInput(""); setTypingStartMs(null); }}>
+                <Text style={{ color: PALETTE.royalDeep, fontWeight: "800" }}>Reset Typing Test</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+
+          {skillsTab === "computer" && (skillsData?.computer_mcqs || []).map((q: any) => (
+            <View key={q.id} style={[styles.card, { marginBottom: 10 }]}>
+              <Text style={{ fontWeight: "900", color: PALETTE.ink, fontSize: 13.5 }}>{q.question}</Text>
+              {(q.options || []).map((opt: string, idx: number) => {
+                const picked = compAnswers[q.id];
+                const isRight = picked !== undefined && idx === q.correct_index;
+                const isWrong = picked === idx && idx !== q.correct_index;
+                return (
+                  <TouchableOpacity
+                    key={idx}
+                    style={{ marginTop: 6, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: isRight ? "#16A34A" : isWrong ? "#DC2626" : "#CBD5E1", backgroundColor: isRight ? "#DCFCE7" : isWrong ? "#FEE2E2" : "#FFF" }}
+                    onPress={() => setCompAnswers((p) => ({ ...p, [q.id]: idx }))}
+                  >
+                    <Text style={{ color: PALETTE.ink, fontWeight: "700", fontSize: 13 }}>{opt}</Text>
+                  </TouchableOpacity>
+                );
+              })}
+              {compAnswers[q.id] !== undefined && (
+                <Text style={{ color: "#15803D", fontSize: 12, marginTop: 6 }}>Explanation: {q.explanation}</Text>
+              )}
+            </View>
+          ))}
+
+          {skillsTab === "interview" && (skillsData?.interview_qa || []).map((iq: any) => (
+            <View key={iq.id} style={[styles.card, { marginBottom: 10 }]}>
+              <Text style={{ fontWeight: "900", color: PALETTE.royalDeep, fontSize: 14 }}>{iq.question}</Text>
+              <Text style={{ color: PALETTE.purple, fontSize: 12, marginTop: 4, fontWeight: "700" }}>Structure: {iq.ideal_structure}</Text>
+              <Text style={{ color: PALETTE.ink, fontSize: 13, marginTop: 6, lineHeight: 19 }}>{iq.sample_answer}</Text>
+            </View>
+          ))}
+        </View>
+      </ScrollView>
+    );
+  };
+
+  const renderAchievements = () => (
+    <ScrollView style={{ flex: 1, backgroundColor: darkMode ? "#0B1120" : PALETTE.bg }} contentContainerStyle={{ paddingBottom: 100 }}>
+      <View style={styles.subHeader}>
+        <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+        <Text style={styles.subHeaderTitle}>{tr(appLang, "achievements")}</Text>
+        <View style={{ width: 24 }} />
+      </View>
+      <View style={styles.bodyPad}>
+        <View style={{ flexDirection: "row", marginBottom: 12 }}>
+          <View style={[styles.card, { flex: 1, marginRight: 8, alignItems: "center", backgroundColor: "#FEF3C7" }]}>
+            <Text style={{ fontSize: 22, fontWeight: "900", color: "#B45309" }}>{achData?.daily_streak_days ?? 0} Days</Text>
+            <Text style={{ fontSize: 11.5, color: "#92400E", fontWeight: "700" }}>Daily Streak</Text>
+          </View>
+          <View style={[styles.card, { flex: 1, alignItems: "center", backgroundColor: "#DCFCE7" }]}>
+            <Text style={{ fontSize: 22, fontWeight: "900", color: "#15803D" }}>{achData?.personal_best_score ?? 0}%</Text>
+            <Text style={{ fontSize: 11.5, color: "#166534", fontWeight: "700" }}>Personal Best</Text>
+          </View>
+        </View>
+
+        <View style={[styles.card, { marginBottom: 12 }]}>
+          <Text style={styles.secTitle}>Study Badges</Text>
+          {(achData?.badges || []).map((b: any) => (
+            <View key={b.id} style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center", paddingVertical: 8, borderBottomWidth: 1, borderBottomColor: "#E2E8F0" }}>
+              <View style={{ flex: 1 }}>
+                <Text style={{ fontWeight: "900", color: b.unlocked ? "#15803D" : PALETTE.ink }}>{b.title}</Text>
+                <Text style={{ fontSize: 12, color: PALETTE.muted }}>{b.description}</Text>
+              </View>
+              <Text style={{ fontWeight: "900", fontSize: 11.5, color: b.unlocked ? "#15803D" : PALETTE.purple }}>
+                {b.unlocked ? "UNLOCKED" : b.progress}
+              </Text>
+            </View>
+          ))}
+        </View>
+
+        <View style={[styles.card, { marginBottom: 12 }]}>
+          <Text style={styles.secTitle}>Exam Completion Certificates ({(achData?.certificates || []).length})</Text>
+          {(achData?.certificates || []).length === 0 ? (
+            <Text style={{ color: PALETTE.muted, fontSize: 12.5, marginTop: 6 }}>
+              Apna pehla Mock Test complete karein — verified Certificate ID aur Share option yahan unlock ho jaayega!
+            </Text>
+          ) : (
+            (achData?.certificates || []).map((c: any) => (
+              <View key={c.certificate_id} style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: "#EFF6FF", borderWidth: 1, borderColor: "#BFDBFE" }}>
+                <Text style={{ fontWeight: "900", color: PALETTE.royalDeep }}>{c.title}</Text>
+                <Text style={{ fontSize: 12, color: PALETTE.ink, marginTop: 2 }}>ID: {c.certificate_id} • Score: {c.score}% • {c.issued_on}</Text>
+                <TouchableOpacity
+                  style={{ marginTop: 6, alignSelf: "flex-start" }}
+                  onPress={() => Share.share({ message: `Maine STUDYVERSE AI par ${c.title} complete kiya (Score: ${c.score}%, Cert ID: ${c.certificate_id})!` })}
+                >
+                  <Text style={{ color: PALETTE.royalBright, fontWeight: "900", fontSize: 12 }}>Share Certificate →</Text>
+                </TouchableOpacity>
+              </View>
+            ))
+          )}
+        </View>
+
+        <View style={styles.card}>
+          <Text style={styles.secTitle}>Learning Milestones</Text>
+          {(achData?.milestones || []).map((m: any, idx: number) => (
+            <View key={idx} style={{ flexDirection: "row", justifyContent: "space-between", paddingVertical: 6 }}>
+              <Text style={{ color: PALETTE.ink, fontSize: 13 }}>{m.title}</Text>
+              <Text style={{ fontWeight: "900", color: m.done ? "#15803D" : PALETTE.royalDeep }}>{m.current}/{m.target}</Text>
+            </View>
+          ))}
+        </View>
+      </View>
+    </ScrollView>
+  );
+
+  const renderCurrentAffairs = () => (
+    <ScrollView style={{ flex: 1, backgroundColor: darkMode ? "#0B1120" : PALETTE.bg }} contentContainerStyle={{ paddingBottom: 100 }}>
+      <View style={styles.subHeader}>
+        <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+        <Text style={styles.subHeaderTitle}>{tr(appLang, "current_affairs")}</Text>
+        <View style={{ width: 24 }} />
+      </View>
+      <View style={styles.bodyPad}>
+        <View style={{ flexDirection: "row", marginBottom: 12 }}>
+          {[
+            { id: "updates", label: "Govt Notices & Results" },
+            { id: "quiz", label: "Daily GK Quiz" },
+            { id: "news", label: "Daily News" },
+          ].map((tb) => (
+            <TouchableOpacity
+              key={tb.id}
+              style={[styles.pillBtn, caTab === tb.id && styles.pillBtnActive, { marginRight: 8 }]}
+              onPress={() => setCaTab(tb.id as any)}
+            >
+              <Text style={{ color: caTab === tb.id ? "#FFF" : PALETTE.ink, fontWeight: "800", fontSize: 11.5 }}>{tb.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
+        {caTab === "updates" && (caData?.exam_updates || []).map((u: any) => (
+          <View key={u.id} style={[styles.card, { marginBottom: 10 }]}>
+            <Text style={{ fontSize: 11, fontWeight: "900", color: PALETTE.purple }}>{String(u.authority).toUpperCase()}</Text>
+            <Text style={{ fontWeight: "900", fontSize: 14, color: PALETTE.royalDeep, marginTop: 2 }}>{u.title}</Text>
+            <Text style={{ color: PALETTE.muted, fontSize: 12.5, marginTop: 4 }}>{u.summary}</Text>
+            <TouchableOpacity
+              style={[styles.primaryBtn, { marginTop: 8, paddingVertical: 8 }]}
+              onPress={() => Linking.openURL(u.official_url).catch(() => {})}
+            >
+              <Text style={styles.primaryBtnText}>Open Official Govt Portal →</Text>
+            </TouchableOpacity>
+          </View>
+        ))}
+
+        {caTab === "quiz" && (caData?.daily_gk_quiz || []).map((q: any) => (
+          <View key={q.id} style={[styles.card, { marginBottom: 10 }]}>
+            <Text style={{ fontWeight: "900", color: PALETTE.ink, fontSize: 13.5 }}>{q.question}</Text>
+            {(q.options || []).map((opt: string, idx: number) => {
+              const picked = gkAnswers[q.id];
+              const isRight = picked !== undefined && idx === q.correct_index;
+              const isWrong = picked === idx && idx !== q.correct_index;
+              return (
+                <TouchableOpacity
+                  key={idx}
+                  style={{ marginTop: 6, padding: 10, borderRadius: 8, borderWidth: 1, borderColor: isRight ? "#16A34A" : isWrong ? "#DC2626" : "#CBD5E1", backgroundColor: isRight ? "#DCFCE7" : isWrong ? "#FEE2E2" : "#FFF" }}
+                  onPress={() => setGkAnswers((p) => ({ ...p, [q.id]: idx }))}
+                >
+                  <Text style={{ color: PALETTE.ink, fontWeight: "700", fontSize: 13 }}>{opt}</Text>
+                </TouchableOpacity>
+              );
+            })}
+            {gkAnswers[q.id] !== undefined && (
+              <Text style={{ color: "#15803D", fontSize: 12, marginTop: 6 }}>Explanation: {q.explanation}</Text>
+            )}
+          </View>
+        ))}
+
+        {caTab === "news" && (
+          (caData?.articles || []).length === 0 ? (
+            <View style={styles.card}>
+              <Text style={{ color: PALETTE.muted, fontSize: 13 }}>
+                Aaj ke verified Current Affairs Admin panel se publish hote hi yahan dikhenge. Tab tak Daily GK Quiz aur Govt Notices dekhein!
+              </Text>
+            </View>
+          ) : (
+            (caData?.articles || []).map((a: any) => (
+              <View key={String(a.id)} style={[styles.card, { marginBottom: 10 }]}>
+                <Text style={{ fontWeight: "900", color: PALETTE.royalDeep, fontSize: 14 }}>{a.title}</Text>
+                <Text style={{ color: PALETTE.ink, fontSize: 13, marginTop: 4 }}>{a.summary}</Text>
+              </View>
+            ))
+          )
+        )}
+      </View>
+    </ScrollView>
+  );
+
+  const renderCommunity = () => (
+    <ScrollView style={{ flex: 1, backgroundColor: darkMode ? "#0B1120" : PALETTE.bg }} contentContainerStyle={{ paddingBottom: 100 }}>
+      <View style={styles.subHeader}>
+        <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+        <Text style={styles.subHeaderTitle}>{tr(appLang, "community")}</Text>
+        <View style={{ width: 24 }} />
+      </View>
+      <View style={styles.bodyPad}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 12 }}>
+          {[
+            { id: "doubts", label: "Doubt Forum" },
+            { id: "groups", label: "Study Groups" },
+            { id: "partners", label: "Study Partners" },
+            { id: "tips", label: "Topper Tips" },
+          ].map((tb) => (
+            <TouchableOpacity
+              key={tb.id}
+              style={[styles.pillBtn, commTab === tb.id && styles.pillBtnActive, { marginRight: 8 }]}
+              onPress={() => setCommTab(tb.id as any)}
+            >
+              <Text style={{ color: commTab === tb.id ? "#FFF" : PALETTE.ink, fontWeight: "800", fontSize: 12 }}>{tb.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+
+        {commTab === "doubts" && (
+          <>
+            <View style={[styles.card, { marginBottom: 12 }]}>
+              <Text style={styles.secTitle}>Ask a Subject Doubt</Text>
+              <TextInput style={styles.input} placeholder="Doubt Title (e.g. Maths Trigonometry Trick)" value={newDoubtTitle} onChangeText={setNewDoubtTitle} />
+              <TextInput style={[styles.input, { minHeight: 60 }]} multiline placeholder="Apna sawaal detail me likhein..." value={newDoubtBody} onChangeText={setNewDoubtBody} />
+              {!!commNotice && <Text style={{ color: PALETTE.success, fontSize: 12, marginBottom: 6 }}>{commNotice}</Text>}
+              <TouchableOpacity
+                style={styles.primaryBtn}
+                onPress={async () => {
+                  if (!newDoubtTitle.trim() || !newDoubtBody.trim()) return;
+                  const r = await mobileApi.communityCreateThread(newDoubtTitle.trim(), newDoubtBody.trim());
+                  if (r.success) {
+                    setNewDoubtTitle("");
+                    setNewDoubtBody("");
+                    setCommNotice("Aapka doubt post ho gaya!");
+                    const list = await mobileApi.communityThreads();
+                    if (list.success && list.data) setCommThreads(list.data.threads || []);
+                  }
+                }}
+              >
+                <Text style={styles.primaryBtnText}>Post Doubt to Community</Text>
+              </TouchableOpacity>
+            </View>
+            {commThreads.map((t) => (
+              <View key={String(t.id)} style={[styles.card, { marginBottom: 8 }]}>
+                <Text style={{ fontWeight: "900", color: PALETTE.royalDeep }}>{t.title}</Text>
+                <Text style={{ color: PALETTE.ink, fontSize: 13, marginTop: 4 }}>{t.body}</Text>
+                <Text style={{ color: PALETTE.muted, fontSize: 11, marginTop: 4 }}>By {t.author_name || "Student"} • {t.reply_count || 0} replies</Text>
+              </View>
+            ))}
+          </>
+        )}
+
+        {commTab === "groups" && (commHub?.study_groups || []).map((g: any) => (
+          <View key={g.id} style={[styles.card, { marginBottom: 10 }]}>
+            <Text style={{ fontWeight: "900", color: PALETTE.royalDeep, fontSize: 14 }}>{g.name}</Text>
+            <Text style={{ color: PALETTE.purple, fontSize: 12, fontWeight: "700", marginTop: 2 }}>{g.subject} • {g.focus}</Text>
+          </View>
+        ))}
+
+        {commTab === "partners" && (
+          (commHub?.study_partners || []).length === 0 ? (
+            <View style={styles.card}>
+              <Text style={{ color: PALETTE.muted, fontSize: 13 }}>Aapke exact exam ke aur students join hote hi yahan Study Partner match dikhega.</Text>
+            </View>
+          ) : (
+            (commHub?.study_partners || []).map((p: any, idx: number) => (
+              <View key={idx} style={[styles.card, { marginBottom: 8 }]}>
+                <Text style={{ fontWeight: "900", color: PALETTE.ink }}>{p.name}</Text>
+                <Text style={{ color: PALETTE.muted, fontSize: 12 }}>Target: {p.exam} • State: {p.state}</Text>
+              </View>
+            ))
+          )
+        )}
+
+        {commTab === "tips" && (commHub?.topper_tips || []).map((tip: any) => (
+          <View key={tip.id} style={[styles.card, { marginBottom: 10, backgroundColor: "#FEF9C3" }]}>
+            <Text style={{ fontWeight: "900", color: "#92400E", fontSize: 14 }}>{tip.title}</Text>
+            <Text style={{ color: PALETTE.ink, fontSize: 13, marginTop: 4 }}>{tip.body}</Text>
+          </View>
+        ))}
+      </View>
+    </ScrollView>
+  );
+
+  const renderImportantQs = () => (
+    <ScrollView style={{ flex: 1, backgroundColor: darkMode ? "#0B1120" : PALETTE.bg }} contentContainerStyle={{ paddingBottom: 100 }}>
+      <View style={styles.subHeader}>
+        <TouchableOpacity onPress={() => setScreen("home")}><Text style={styles.subHeaderBack}>←</Text></TouchableOpacity>
+        <Text style={styles.subHeaderTitle}>{tr(appLang, "important_qs")}</Text>
+        <View style={{ width: 24 }} />
+      </View>
+      <View style={styles.bodyPad}>
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginBottom: 8 }}>
+          {["", "easy", "medium", "hard"].map((d) => (
+            <TouchableOpacity
+              key={d || "all"}
+              style={[styles.pillBtn, iqDiff === d && styles.pillBtnActive, { marginRight: 8 }]}
+              onPress={() => {
+                setIqDiff(d);
+                mobileApi.importantQuestionsHub(d, iqType).then((r) => { if (r.success && r.data) setIqData(r.data); });
+              }}
+            >
+              <Text style={{ color: iqDiff === d ? "#FFF" : PALETTE.ink, fontWeight: "800", fontSize: 12 }}>{d ? d.toUpperCase() : "ALL LEVEL"}</Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+        <View style={{ flexDirection: "row", marginBottom: 12 }}>
+          {["", "objective", "subjective"].map((qt) => (
+            <TouchableOpacity
+              key={qt || "both"}
+              style={[styles.pillBtn, iqType === qt && styles.pillBtnActive, { marginRight: 8 }]}
+              onPress={() => {
+                setIqType(qt);
+                mobileApi.importantQuestionsHub(iqDiff, qt).then((r) => { if (r.success && r.data) setIqData(r.data); });
+              }}
+            >
+              <Text style={{ color: iqType === qt ? "#FFF" : PALETTE.ink, fontWeight: "800", fontSize: 12 }}>{qt ? qt.toUpperCase() : "OBJ + SUBJ"}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+        {(iqData?.questions || []).length === 0 ? (
+          <View style={styles.card}>
+            <Text style={{ color: PALETTE.muted, fontSize: 13 }}>
+              Is filter ke liye verified questions Admin Bulk Importer se add hote hi yahan dikhenge. Aap AI Teacher se turant practice questions bhi bana sakte hain!
+            </Text>
+            <TouchableOpacity style={[styles.primaryBtn, { marginTop: 10 }]} onPress={() => setScreen("ai")}>
+              <Text style={styles.primaryBtnText}>Generate with AI Teacher →</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          (iqData?.questions || []).map((q: any) => (
+            <View key={String(q.id)} style={[styles.card, { marginBottom: 10 }]}>
+              <Text style={{ fontSize: 11, fontWeight: "900", color: PALETTE.purple }}>{q.subject} • {String(q.difficulty || "").toUpperCase()} • {String(q.source_type || "PYQ").toUpperCase()}</Text>
+              <Text style={{ fontWeight: "800", color: PALETTE.ink, fontSize: 14, marginTop: 4 }}>{appLang === "hi" ? (q.prompt_text_hi || q.prompt_text) : q.prompt_text}</Text>
+              <Text style={{ color: "#15803D", fontSize: 12.5, marginTop: 6 }}>Explanation: {appLang === "hi" ? (q.explanation_hi || q.explanation) : q.explanation}</Text>
+            </View>
+          ))
+        )}
+      </View>
+    </ScrollView>
+  );
+
   if (screen === "result") return renderResult();
 
   return (
-    <SafeAreaView style={styles.root}>
-      <StatusBar barStyle="light-content" backgroundColor={PALETTE.royalDeep} />
+    <SafeAreaView style={[styles.root, darkMode && { backgroundColor: "#0B1120" }]}>
+      <StatusBar barStyle="light-content" backgroundColor={darkMode ? "#0B1120" : PALETTE.royalDeep} />
       {screen === "exam_hub" && renderExamHub()}
       {screen === "home" && renderHome()}
       {screen === "leaderboard" && renderLeaderboardScreen()}
@@ -2357,8 +4150,46 @@ export default function App() {
       {screen === "coach" && renderCoach()}
       {screen === "refer" && renderRefer()}
       {screen === "live_class" && renderLiveClass()}
+      {screen === "fee_refund" && renderFeeRefund()}
+      {screen === "monthly_live" && renderMonthlyLive()}
+      {screen === "offline_vault" && renderOfflineVault()}
+      {screen === "support" && renderSupport()}
+      {screen === "skills" && renderSkills()}
+      {screen === "achievements" && renderAchievements()}
+      {screen === "current_affairs" && renderCurrentAffairs()}
+      {screen === "community" && renderCommunity()}
+      {screen === "important_qs" && renderImportantQs()}
 
       {screen !== "leaderboard" && renderBottomNav()}
+
+      {/* ALL-INDIA 12-LANGUAGE PICKER MODAL */}
+      <Modal visible={langModalOpen} animationType="slide" transparent>
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.modalSheet, { maxHeight: 520 }]}>
+            <Text style={styles.secTitle}>Choose Your Language (All India)</Text>
+            <Text style={{ color: PALETTE.muted, fontSize: 12, marginTop: 4, marginBottom: 10 }}>
+              Apni pasand ki bhasha chunein — poora app aur AI Teacher usi bhasha me chalega.
+            </Text>
+            <ScrollView>
+              {ALL_INDIA_LANGUAGES.map((l) => (
+                <TouchableOpacity
+                  key={l.code}
+                  style={[styles.profMenuRow, appLang === l.code && { backgroundColor: "#EFF6FF", borderRadius: 10, paddingHorizontal: 8 }]}
+                  onPress={() => selectAppLanguage(l.code)}
+                >
+                  <Text style={[styles.profMenuTitle, { flex: 1 }]}>{l.native} ({l.name})</Text>
+                  <Text style={{ color: appLang === l.code ? "#15803D" : PALETTE.muted, fontWeight: "900" }}>
+                    {appLang === l.code ? "SELECTED" : "Select"}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </ScrollView>
+            <TouchableOpacity style={[styles.whiteOutlineBtn, { marginTop: 10 }]} onPress={() => setLangModalOpen(false)}>
+              <Text style={{ color: PALETTE.slate, fontWeight: "800" }}>Close</Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      </Modal>
 
       {/* EDIT PROFILE NAME & PHONE MODAL */}
       <Modal visible={editProfileOpen} animationType="fade" transparent>
@@ -2899,4 +4730,8 @@ const styles = StyleSheet.create({
   bannerDot: { width: 7, height: 7, borderRadius: 4, backgroundColor: "rgba(255,255,255,0.35)", marginHorizontal: 4 },
   bannerDotActive: { width: 22, backgroundColor: PALETTE.gold },
 
+  pillBtn: { paddingVertical: 8, paddingHorizontal: 14, borderRadius: 20, backgroundColor: "#F1F5F9", borderWidth: 1, borderColor: "#CBD5E1" },
+  pillBtnActive: { backgroundColor: "#1D4ED8", borderColor: "#1D4ED8" },
+  pillText: { color: "#334155", fontWeight: "800", fontSize: 12 },
+  pillTextActive: { color: "#FFFFFF" },
 });

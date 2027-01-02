@@ -1,5 +1,7 @@
 // Shared /api/v1/ client for Android (NEVER store provider secrets in mobile code)
 // Connected to live STUDYVERSE AI Render production backend over HTTPS.
+import { NativeModules } from "react-native";
+
 export const API_ORIGIN = "https://studyverse-ai-1ynw.onrender.com";
 export const API_BASE = `${API_ORIGIN}/api/v1`;
 
@@ -9,7 +11,102 @@ export interface ApiEnvelope<T> {
   error: { code: string; message: string } | null;
 }
 
+const AUTH_TOKEN_KEY = "sv_auth_token_v1";
+const StudyVerseDevice = NativeModules?.StudyVerseDevice;
+
 let csrfToken: string | null = null;
+let authToken: string | null = null;
+
+export async function initAuthToken(): Promise<string | null> {
+  try {
+    if (StudyVerseDevice?.getItem) {
+      const saved = await StudyVerseDevice.getItem(AUTH_TOKEN_KEY);
+      if (typeof saved === "string" && saved.trim()) {
+        authToken = saved.trim();
+        return authToken;
+      }
+    }
+  } catch {
+    // Ignore storage read errors cleanly
+  }
+  return authToken;
+}
+
+export async function saveAuthToken(token: string | null | undefined): Promise<void> {
+  if (!token || typeof token !== "string") return;
+  authToken = token.trim();
+  try {
+    if (StudyVerseDevice?.setItem) {
+      await StudyVerseDevice.setItem(AUTH_TOKEN_KEY, authToken);
+    }
+  } catch {
+    // Ignore storage write errors cleanly
+  }
+}
+
+export async function clearAuthToken(): Promise<void> {
+  authToken = null;
+  try {
+    if (StudyVerseDevice?.removeItem) {
+      await StudyVerseDevice.removeItem(AUTH_TOKEN_KEY);
+    }
+  } catch {
+    // Ignore storage clear errors cleanly
+  }
+}
+
+export function getCachedAuthToken(): string | null {
+  return authToken;
+}
+
+export async function getLocalPref(key: string): Promise<string | null> {
+  try {
+    if (StudyVerseDevice?.getItem) {
+      const val = await StudyVerseDevice.getItem(key);
+      return typeof val === "string" ? val : null;
+    }
+  } catch {
+    // Ignore storage read errors
+  }
+  return null;
+}
+
+export async function setLocalPref(key: string, value: string): Promise<void> {
+  try {
+    if (StudyVerseDevice?.setItem) {
+      await StudyVerseDevice.setItem(key, value);
+    }
+  } catch {
+    // Ignore storage write errors
+  }
+}
+
+export async function pickDoubtPhoto(
+  source: "camera" | "gallery"
+): Promise<{ base64: string; mimeType: string; width: number; height: number } | null> {
+  try {
+    if (StudyVerseDevice?.pickDoubtPhoto) {
+      const res = await StudyVerseDevice.pickDoubtPhoto(source);
+      if (res && typeof res.base64 === "string" && res.base64.length > 20) {
+        return res;
+      }
+    }
+  } catch {
+    // Ignore picker cancel/errors
+  }
+  return null;
+}
+
+export async function showPhoneNotification(title: string, body: string, notifId = 1001): Promise<boolean> {
+  try {
+    if (StudyVerseDevice?.showNotification) {
+      return Boolean(await StudyVerseDevice.showNotification(title, body, notifId));
+    }
+  } catch {
+    // Ignore notification errors cleanly
+  }
+  return false;
+}
 
 function captureCsrfFromHeaders(headers: Headers) {
   const setCookie = headers.get("set-cookie");
@@ -28,6 +125,10 @@ async function req<T>(path: string, options: RequestInit = {}): Promise<ApiEnvel
     Accept: "application/json",
     ...extraHeaders,
   };
+
+  if (authToken) {
+    headers["Authorization"] = `Bearer ${authToken}`;
+  }
 
   if (method !== "GET" && method !== "HEAD") {
     headers["Origin"] = API_ORIGIN;
@@ -49,6 +150,10 @@ async function req<T>(path: string, options: RequestInit = {}): Promise<ApiEnvel
     try {
       const parsed = JSON.parse(text) as ApiEnvelope<T>;
       if (parsed && typeof parsed === "object" && "success" in parsed) {
+        const maybeToken = (parsed.data as any)?.auth_token;
+        if (parsed.success && typeof maybeToken === "string" && maybeToken.length > 10) {
+          saveAuthToken(maybeToken);
+        }
         return parsed;
       }
       return {
@@ -82,18 +187,28 @@ async function req<T>(path: string, options: RequestInit = {}): Promise<ApiEnvel
 }
 
 export const mobileApi = {
-  me: () => req<{ id: string; email: string; full_name: string; roles: string[] }>("/accounts/me/"),
+  me: () => req<{ id: string; email: string; full_name: string; phone?: string; roles: string[]; auth_token?: string }>("/accounts/me/"),
+  updateAccountProfile: (payload: { full_name?: string; phone?: string }) =>
+    req<{ id: string; email: string; full_name: string; phone?: string; roles: string[]; auth_token?: string }>("/accounts/me/", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
   login: (email: string, password: string) =>
-    req<{ id: string; email: string; full_name: string; roles: string[] }>("/accounts/login/", {
+    req<{ id: string; email: string; full_name: string; phone?: string; roles: string[]; auth_token?: string }>("/accounts/login/", {
       method: "POST",
       body: JSON.stringify({ email, password }),
     }),
   register: (full_name: string, email: string, password: string) =>
-    req<{ id: string; email: string; full_name: string; roles: string[] }>("/accounts/register/", {
+    req<{ id: string; email: string; full_name: string; phone?: string; roles: string[]; auth_token?: string }>("/accounts/register/", {
       method: "POST",
       body: JSON.stringify({ full_name, email, password, preferred_language: "hi" }),
     }),
-  logout: () => req<{ logged_out: boolean }>("/accounts/logout/", { method: "POST" }),
+  logout: async () => {
+    const res = await req<{ logged_out: boolean }>("/accounts/logout/", { method: "POST" });
+    await clearAuthToken();
+    return res;
+  },
+  homeBanners: () => req<{ banners: Array<{ id: string; title: string; subtitle?: string; image_url: string; cta_text?: string; target_screen?: string }> }>("/admin-center/banners/public/"),
   examCategories: () => req<{ categories: Array<{ id: string; slug: string; name: string; name_hi?: string }> }>("/exams/categories/"),
   askAI: (prompt: string, language = "hi", conversation_id?: string) =>
     req<{ conversation_id: string; reply: string; verification_status?: string; is_simulated?: boolean }>("/ai-teacher/ask/", {
@@ -166,4 +281,126 @@ export const mobileApi = {
     req<Record<string, any>>("/accounts/google/", { method: "POST", body: JSON.stringify({ id_token }) }),
   referralDashboard: () =>
     req<{ referral_code: string; wallet: { balance_inr: string; today_earned_inr: string } }>("/rewards/referral/dashboard/"),
+  feeRefundStatus: () =>
+    req<{
+      total_paid_inr: string;
+      mock_tests_completed: number;
+      min_mock_tests_required: number;
+      progress_percent: number;
+      has_paid_subscription: boolean;
+      rules: string[];
+      my_claims: Array<Record<string, any>>;
+      hall_of_fame: Array<Record<string, any>>;
+    }>("/billing/fee-refund/status/"),
+  submitFeeRefundClaim: (payload: {
+    exam_name: string;
+    exam_type: "competitive" | "board";
+    roll_number: string;
+    score_or_rank: string;
+    upi_id: string;
+    proof_url?: string;
+    testimonial_quote?: string;
+    testimonial_consent?: boolean;
+  }) =>
+    req<Record<string, any>>("/billing/fee-refund/claim/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  monthlyLiveCurrent: () => req<Record<string, any>>("/mock-tests/monthly-live/current/"),
+  monthlyLiveRegister: (
+    testId: string,
+    payload: { full_name: string; phone: string; target_exam: string; state_district?: string }
+  ) =>
+    req<Record<string, any>>(`/mock-tests/monthly-live/${testId}/register/`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  monthlyLiveJoin: (testId: string) =>
+    req<Record<string, any>>(`/mock-tests/monthly-live/${testId}/join/`, {
+      method: "POST",
+      body: "{}",
+    }),
+  monthlyLiveSubmit: (testId: string, answers: Record<string, string>) =>
+    req<Record<string, any>>(`/mock-tests/monthly-live/${testId}/submit/`, {
+      method: "POST",
+      body: JSON.stringify({ answers }),
+    }),
+  solvePhotoDoubt: (payload: {
+    image_base64: string;
+    question_text?: string;
+    language?: string;
+    subject?: string;
+  }) =>
+    req<Record<string, any>>("/ai-teacher/photo-doubt/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  offlineVaultList: (itemType?: string) =>
+    req<{ items: Array<Record<string, any>>; count: number }>(
+      `/offline/vault/${itemType ? `?item_type=${encodeURIComponent(itemType)}` : ""}`
+    ),
+  offlineVaultSave: (payload: {
+    item_type: "note" | "doubt" | "wrong_mcq" | "pdf_bookmark";
+    title: string;
+    subject?: string;
+    content_text: string;
+    metadata?: Record<string, any>;
+  }) =>
+    req<{ item: Record<string, any> }>("/offline/vault/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  offlineVaultToggleMastered: (itemId: string) =>
+    req<{ item: Record<string, any> }>(`/offline/vault/${itemId}/toggle-mastered/`, {
+      method: "POST",
+      body: "{}",
+    }),
+  offlineVaultDelete: (itemId: string) =>
+    req<{ deleted: boolean }>(`/offline/vault/${itemId}/delete/`, {
+      method: "POST",
+      body: "{}",
+    }),
+  supportConfig: () =>
+    req<{
+      whatsapp_number: string;
+      whatsapp_url: string;
+      support_hours: string;
+      response_sla: string;
+      categories: Array<{ code: string; label: string }>;
+    }>("/support/config/"),
+  supportTickets: () =>
+    req<{ tickets: Array<Record<string, any>> }>("/support/tickets/"),
+  supportCreateTicket: (payload: { category: string; subject: string; message: string }) =>
+    req<{ ticket: Record<string, any> }>("/support/tickets/", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  languagesList: () => req<{ languages: Array<Record<string, any>>; total: number }>("/localization/languages/"),
+  skillsHub: () => req<Record<string, any>>("/ai-teacher/skills/hub/"),
+  speakingPartner: (sentence: string, topic = "Daily Conversation") =>
+    req<Record<string, any>>("/ai-teacher/skills/speaking-partner/", {
+      method: "POST",
+      body: JSON.stringify({ sentence, topic }),
+    }),
+  achievementsCenter: () => req<Record<string, any>>("/rewards/achievements/"),
+  currentAffairsHub: (lang?: string) =>
+    req<Record<string, any>>(`/current-affairs/hub/${lang ? `?language=${encodeURIComponent(lang)}` : ""}`),
+  communityHub: () => req<Record<string, any>>("/community/hub/"),
+  communityThreads: () => req<{ threads: Array<Record<string, any>> }>("/community/threads/"),
+  communityCreateThread: (title: string, body: string) =>
+    req<Record<string, any>>("/community/threads/", {
+      method: "POST",
+      body: JSON.stringify({ title, body }),
+    }),
+  leaderboardScopes: (scope: string) =>
+    req<Record<string, any>>(`/analytics/leaderboard-scopes/?scope=${encodeURIComponent(scope)}`),
+  importantQuestionsHub: (difficulty = "", qtype = "", source = "") =>
+    req<Record<string, any>>(
+      `/questions/important-hub/?difficulty=${encodeURIComponent(difficulty)}&qtype=${encodeURIComponent(qtype)}&source=${encodeURIComponent(source)}`
+    ),
+  plannerAutoReschedule: () =>
+    req<Record<string, any>>("/study-planner/auto-reschedule/", {
+      method: "POST",
+      body: "{}",
+    }),
 };

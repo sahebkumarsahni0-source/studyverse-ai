@@ -1,4 +1,6 @@
 from django.urls import path
+from .english_skills import skills_hub_view, speaking_partner_view
+from .photo_doubt import solve_photo_doubt_view
 from .views import (
     answer_session_question,
     ask_ai_teacher,
@@ -17,6 +19,7 @@ from .views import (
 urlpatterns = [
     # Existing routes (preserved)
     path("ask/", ask_ai_teacher, name="ai-teacher-ask"),
+    path("photo-doubt/", solve_photo_doubt_view, name="ai-teacher-photo-doubt"),
     path("conversations/<uuid:pk>/", get_conversation, name="ai-teacher-conversation"),
     # Part E interactive teaching & assessment routes
     path("sessions/start/", start_teaching_session, name="ai-teacher-session-start"),
@@ -30,4 +33,6 @@ urlpatterns = [
     path("coach/lesson/", coach_lesson_view, name="ai-teacher-coach-lesson"),
     path("coach/practice/generate/", coach_practice_generate_view, name="ai-teacher-coach-practice-generate"),
     path("coach/practice/<uuid:quiz_id>/answer/", coach_practice_answer_view, name="ai-teacher-coach-practice-answer"),
+    path("skills/hub/", skills_hub_view, name="ai-teacher-skills-hub"),
+    path("skills/speaking-partner/", speaking_partner_view, name="ai-teacher-speaking-partner"),
 ]

@@ -105,3 +105,21 @@ class PDFStudyProgress(TimeStampedUUIDModel):
 
     class Meta:
         unique_together = ("user", "document")
+
+
+
+class StudyPDFResource(TimeStampedUUIDModel):
+    """Strictly organized Class-wise & Exam-wise Study PDF Library (Official Public Portals + Admin Added)."""
+    title = models.CharField(max_length=220)
+    exam_slug = models.CharField(max_length=64, db_index=True, default="all-boards")
+    exam_name = models.CharField(max_length=120, default="NCERT / State & Central Boards")
+    class_or_level = models.CharField(max_length=64, db_index=True, default="Class 10")
+    subject_name = models.CharField(max_length=100, db_index=True, default="All Subjects")
+    pdf_url = models.URLField(max_length=600)
+    source_authority = models.CharField(max_length=120, default="Official Public Portal")
+    language = models.CharField(max_length=16, default="hi-en")
+    is_official_public = models.BooleanField(default=True)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["class_or_level", "exam_slug", "subject_name", "title"]

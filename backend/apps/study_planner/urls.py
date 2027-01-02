@@ -1,5 +1,6 @@
 from django.urls import path
 from . import views
+from .auto_reschedule import auto_reschedule_missed_tasks_view
 
 urlpatterns = [
     # Existing routes (preserved)
@@ -25,4 +26,5 @@ urlpatterns = [
     # Part C progress & admin config
     path("progress/", views.planner_progress, name="study-planner-progress"),
     path("admin/config/", views.admin_planner_config, name="study-planner-admin-config"),
+    path("auto-reschedule/", auto_reschedule_missed_tasks_view, name="study-planner-auto-reschedule"),
 ]

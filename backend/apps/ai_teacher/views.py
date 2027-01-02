@@ -11,6 +11,12 @@ from apps.exams.models import Topic
 from apps.billing.plans_catalog import get_user_ticket_status
 from apps.personalization.services import get_or_create_profile
 from .models import AIConversation, AIMessage, RAGCitation, TeachingSession
+from .cost_saver import (
+    check_zero_cost_prefilter,
+    get_trimmed_history_context,
+    lookup_cached_answer,
+    store_cached_answer,
+)
 from .services import (
     evaluate_descriptive_answer,
     select_next_question,
@@ -56,10 +62,9 @@ def ask_ai_teacher(request):
     allow_live_search = bool(request.data.get("allow_live_search", True))
 
     # Strict Syllabus Isolation: bind student's State + Exam/Board + Class + Subjects
-    scoped_prompt = prompt
+    scope_parts = []
     try:
         prof = get_or_create_profile(request.user)
-        scope_parts = []
         if prof.selected_state:
             scope_parts.append(f"State={prof.selected_state}")
         if prof.selected_exam:
@@ -68,14 +73,67 @@ def ask_ai_teacher(request):
             scope_parts.append(f"Class/Level={prof.class_or_board}")
         if prof.selected_subjects_json:
             scope_parts.append(f"Subjects={', '.join(str(s) for s in prof.selected_subjects_json[:8])}")
-        if scope_parts:
-            scoped_prompt = (
-                f"[STRICT STUDENT SYLLABUS SCOPE: {' | '.join(scope_parts)}. "
-                f"Teach ONLY at this exact level/board; NEVER mix unrelated higher/competitive exams.]\n"
-                f"Student Question: {prompt}"
-            )
     except Exception:
         pass
+    scope_label = " | ".join(scope_parts)
+
+    # COST SAVER #1: Zero-cost Chitchat & Off-Syllabus Pre-Filter (0 API calls)
+    prefilter_reply = check_zero_cost_prefilter(prompt, language=conv.language, scope_label=scope_label)
+    if prefilter_reply:
+        assistant_msg = AIMessage.objects.create(
+            conversation=conv,
+            role="assistant",
+            content=prefilter_reply,
+            is_simulated=False,
+            model_name="zero-cost-prefilter",
+        )
+        return api_response(
+            {
+                "conversation_id": str(conv.id),
+                "message_id": str(assistant_msg.id),
+                "reply": assistant_msg.content,
+                "is_simulated": False,
+                "served_from_cache": True,
+                "cost_saver_mode": "prefilter",
+                "citations": [],
+            }
+        )
+
+    # COST SAVER #2: Smart Scoped DB Answer Cache (₹0 repeat-question reply)
+    cached = lookup_cached_answer(scope_label, conv.language, prompt)
+    if cached:
+        assistant_msg = AIMessage.objects.create(
+            conversation=conv,
+            role="assistant",
+            content=cached.answer_text,
+            is_simulated=False,
+            model_name="db-answer-cache",
+        )
+        return api_response(
+            {
+                "conversation_id": str(conv.id),
+                "message_id": str(assistant_msg.id),
+                "reply": assistant_msg.content,
+                "is_simulated": False,
+                "served_from_cache": True,
+                "cost_saver_mode": "db_cache",
+                "cache_hit_count": cached.hit_count,
+                "citations": [],
+            }
+        )
+
+    # COST SAVER #3: Last-4-Message History Trimming + Plan Output Token Cap
+    max_tokens = int(ticket_status.get("max_output_tokens") or 350)
+    history_ctx = get_trimmed_history_context(conv, max_messages=4)
+    scoped_prompt = prompt
+    if scope_parts:
+        scoped_prompt = (
+            f"[STRICT STUDENT SYLLABUS SCOPE: {scope_label}. "
+            f"Teach ONLY at this exact level/board; NEVER mix unrelated exams. Keep answer concise within ~{max_tokens} tokens.]"
+            f"{history_ctx}\nStudent Question: {prompt}"
+        )
+    elif history_ctx:
+        scoped_prompt = f"[Keep answer concise within ~{max_tokens} tokens.]{history_ctx}\nStudent Question: {prompt}"
 
     unified = answer_question_unified(
         request.user,
@@ -93,6 +151,10 @@ def ask_ai_teacher(request):
         is_simulated=unified.get("is_simulated", True),
         model_name=unified.get("model_name", "mock-local-adapter"),
     )
+    # Auto-populate Smart DB Answer Cache for future students (strictly scoped)
+    if unified.get("answer"):
+        store_cached_answer(scope_label, conv.language, prompt, unified["answer"], model_name=assistant_msg.model_name)
+
     for c in unified.get("citations", []):
         RAGCitation.objects.create(
             message=assistant_msg,
@@ -105,6 +167,7 @@ def ask_ai_teacher(request):
             "message_id": str(assistant_msg.id),
             "reply": assistant_msg.content,
             "is_simulated": assistant_msg.is_simulated,
+            "served_from_cache": False,
             "grounded": unified.get("grounded", False),
             "verification_status": unified.get("verification_status"),
             "source_priority_used": unified.get("source_priority_used"),

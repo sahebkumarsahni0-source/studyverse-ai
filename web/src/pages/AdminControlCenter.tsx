@@ -27,6 +27,7 @@ type AdminSection =
   | "exams"
   | "content"
   | "payments"
+  | "support_desk"
   | "security"
   | "settings";
 
@@ -41,6 +42,7 @@ const ADMIN_NAV: Array<{ id: AdminSection; label: string; icon: React.ReactNode 
   { id: "exams", label: "Exam Management", icon: <IconTrophy size={16} /> },
   { id: "content", label: "Content Verification", icon: <IconCheck size={16} /> },
   { id: "payments", label: "Payments & Payouts", icon: <IconCreditCard size={16} /> },
+  { id: "support_desk", label: "Student Support Desk", icon: <IconUsers size={16} /> },
   { id: "security", label: "Security & Audit Logs", icon: <IconShield size={16} /> },
   { id: "settings", label: "System Settings", icon: <IconSettings size={16} /> },
 ];
@@ -81,6 +83,23 @@ export const AdminControlCenter: React.FC = () => {
   const [sources, setSources] = useState<Array<Record<string, unknown>>>([]);
   const [docs, setDocs] = useState<Array<Record<string, unknown>>>([]);
   const [pdfQuestions, setPdfQuestions] = useState<Array<Record<string, any>>>([]);
+  const [pdfFolders, setPdfFolders] = useState<Array<Record<string, any>>>([]);
+  const [pdfResources, setPdfResources] = useState<Array<Record<string, any>>>([]);
+  const [selectedPdfClass, setSelectedPdfClass] = useState("Class 10");
+  const [selectedPdfExam, setSelectedPdfExam] = useState("");
+  const [newPdfForm, setNewPdfForm] = useState({
+    title: "",
+    class_or_level: "Class 10",
+    exam_slug: "bihar-board",
+    exam_name: "Bihar Board (BSEB)",
+    subject_name: "Mathematics",
+    pdf_url: "",
+  });
+  const [pdfFolderMsg, setPdfFolderMsg] = useState("");
+  const [feeRefundClaims, setFeeRefundClaims] = useState<Array<Record<string, any>>>([]);
+  const [monthlyLiveTitle, setMonthlyLiveTitle] = useState("Monthly All-India Live Mega Prize Test");
+  const [monthlyLivePrize1, setMonthlyLivePrize1] = useState("50000");
+  const [monthlyLiveMsg, setMonthlyLiveMsg] = useState("");
   const [providers, setProviders] = useState<Array<{ slug: string; name: string; category?: string; adapter_implemented?: boolean }>>([]);
   const [integrations, setIntegrations] = useState<Array<Record<string, any>>>([]);
   const [health, setHealth] = useState<Record<string, any>>({});
@@ -218,7 +237,86 @@ export const AdminControlCenter: React.FC = () => {
     setIntegrationActionMsg(`Free-tier quota saved for ${providerSlugValue}. Paid auto-fallback remains locked.`);
   };
 
-  const publishPdfQuestion = async (questionId: string) => {
+  const loadPdfFolders = async (cls = selectedPdfClass, exam = selectedPdfExam) => {
+    const q = new URLSearchParams();
+    if (cls) q.set("class_or_level", cls);
+    if (exam) q.set("exam_slug", exam);
+    const res = await api.get<{ folders: Array<Record<string, any>>; resources: Array<Record<string, any>> }>(
+      `/api/v1/pdf/admin/library-folders/?${q.toString()}`
+    );
+    if (res.success && res.data) {
+      setPdfFolders(res.data.folders || []);
+      setPdfResources(res.data.resources || []);
+    }
+  };
+
+  const addClassPdfResource = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setPdfFolderMsg("");
+    const res = await api.post<Record<string, any>>("/api/v1/pdf/admin/library-resources/", newPdfForm);
+    if (res.success) {
+      setPdfFolderMsg(`Saved into ${newPdfForm.class_or_level} (${newPdfForm.exam_name}) folder!`);
+      setNewPdfForm((prev) => ({ ...prev, title: "", pdf_url: "" }));
+      void loadPdfFolders(newPdfForm.class_or_level, "");
+    } else {
+      setPdfFolderMsg(res.error?.message || "Failed to add PDF.");
+    }
+  };
+
+  const deletePdfResource = async (id: string) => {
+    const res = await api.post<Record<string, any>>(`/api/v1/pdf/admin/library-resources/${id}/`, { action: "delete" });
+    if (res.success) void loadPdfFolders(selectedPdfClass, selectedPdfExam);
+  };
+
+  const loadFeeRefundClaims = async () => {
+    const res = await api.get<{ claims: Array<Record<string, any>> }>("/api/v1/billing/admin/fee-refund/claims/");
+    if (res.success && res.data) setFeeRefundClaims(res.data.claims || []);
+  };
+
+  const reviewFeeRefundClaim = async (claimId: string, status: "approved" | "paid" | "rejected") => {
+    const res = await api.post<Record<string, any>>(`/api/v1/billing/admin/fee-refund/claims/${claimId}/review/`, {
+      status,
+      admin_note: status === "paid" ? "Verified & Refunded via Admin Panel" : `Marked ${status} by Admin`,
+    });
+    if (res.success) void loadFeeRefundClaims();
+  };
+
+  const [supportTickets, setSupportTickets] = useState<Array<Record<string, any>>>([]);
+  const [supportReplyDrafts, setSupportReplyDrafts] = useState<Record<string, string>>({});
+  const [supportAdminMsg, setSupportAdminMsg] = useState("");
+
+  const loadSupportTickets = async () => {
+    const res = await api.get<{ tickets: Array<Record<string, any>> }>("/api/v1/support/admin/tickets/");
+    if (res.success && res.data) setSupportTickets(res.data.tickets || []);
+  };
+
+  const replySupportTicket = async (ticketId: string, status: "in_progress" | "resolved") => {
+    const reply = (supportReplyDrafts[ticketId] || "").trim();
+    if (!reply) { setSupportAdminMsg("Please type a reply message first."); return; }
+    setSupportAdminMsg("");
+    const res = await api.post<Record<string, any>>(`/api/v1/support/admin/tickets/${ticketId}/reply/`, { reply, status });
+    if (res.success) {
+      setSupportReplyDrafts((d) => ({ ...d, [ticketId]: "" }));
+      setSupportAdminMsg(`Reply sent & ticket marked ${status}.`);
+      void loadSupportTickets();
+    } else {
+      setSupportAdminMsg(res.error?.message || "Failed to send reply.");
+    }
+  };
+
+  const scheduleMonthlyLiveTest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setMonthlyLiveMsg("");
+    const res = await api.post<Record<string, any>>("/api/v1/mock-tests/admin/monthly-live/create/", {
+      title: monthlyLiveTitle,
+      prize_rank_1_inr: monthlyLivePrize1,
+      prize_rank_2_inr: "25000",
+      prize_rank_3_inr: "10000",
+    });
+    setMonthlyLiveMsg(res.success ? "New Monthly Live Mega Prize Test scheduled (1-day advance form gate active)!" : (res.error?.message || "Failed to create."));
+  };
+
+    const publishPdfQuestion = async (questionId: string) => {
     setAdminMutationMsg("");
     const result = await api.post<Record<string, any>>(`/api/v1/pdf/admin/questions/${questionId}/publish/`, {
       content_origin: "teacher_verified", verification_status: "source_verified",
@@ -486,7 +584,103 @@ export const AdminControlCenter: React.FC = () => {
 
         {section === "pdf_manager" && (
           <div className="sv-card">
-            <SectionHeader title="PDF Processing Manager" subtitle="Page-wise OCR status & extraction queue" />
+            <SectionHeader
+              title="Class-Wise & Exam-Wise PDF Folder Manager"
+              subtitle="Har Class (6–12) aur Competitive Exam ka alag folder — zero mixing! Kisi bhi folder par click karke us class ke PDFs dekhein ya add karein."
+            />
+            <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+              <button className="sv-btn sv-btn-sm sv-btn-primary" onClick={() => void loadPdfFolders(selectedPdfClass, selectedPdfExam)}>
+                Load / Refresh Class Folders
+              </button>
+              {["Class 6", "Class 7", "Class 8", "Class 9", "Class 10", "Class 11", "Class 12", "Competitive"].map((cls) => (
+                <button
+                  key={cls}
+                  className={`sv-btn sv-btn-sm ${selectedPdfClass === cls ? "sv-btn-primary" : ""}`}
+                  onClick={() => {
+                    setSelectedPdfClass(cls);
+                    setSelectedPdfExam("");
+                    setNewPdfForm((p) => ({ ...p, class_or_level: cls }));
+                    void loadPdfFolders(cls, "");
+                  }}
+                >
+                  {cls}
+                </button>
+              ))}
+            </div>
+
+            {pdfFolders.length > 0 && (
+              <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
+                {pdfFolders.map((f, idx) => (
+                  <button
+                    key={`${f.class_or_level}_${f.exam_slug}_${idx}`}
+                    className="sv-card-subtle"
+                    style={{ cursor: "pointer", padding: "8px 12px", textAlign: "left" }}
+                    onClick={() => {
+                      setSelectedPdfClass(String(f.class_or_level));
+                      setSelectedPdfExam(String(f.exam_slug));
+                      setNewPdfForm((p) => ({ ...p, class_or_level: String(f.class_or_level), exam_slug: String(f.exam_slug), exam_name: String(f.exam_name) }));
+                      void loadPdfFolders(String(f.class_or_level), String(f.exam_slug));
+                    }}
+                  >
+                    <strong>{String(f.class_or_level)} · {String(f.exam_name)}</strong>
+                    <div style={{ fontSize: 12, opacity: 0.8 }}>{String(f.pdf_count)} PDFs</div>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <form className="sv-card-subtle sv-grid" style={{ gap: 8, marginBottom: 16 }} onSubmit={(e) => void addClassPdfResource(e)}>
+              <strong>Add New PDF Directly Inside: {newPdfForm.class_or_level} ({newPdfForm.exam_slug})</strong>
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
+                <select className="sv-select" value={newPdfForm.class_or_level} onChange={(e) => setNewPdfForm((v) => ({ ...v, class_or_level: e.target.value }))}>
+                  {["Class 6", "Class 7", "Class 8", "Class 9", "Class 10", "Class 11", "Class 12", "Competitive"].map((c) => (
+                    <option key={c} value={c}>{c}</option>
+                  ))}
+                </select>
+                <select
+                  className="sv-select"
+                  value={newPdfForm.exam_slug}
+                  onChange={(e) => setNewPdfForm((v) => ({ ...v, exam_slug: e.target.value, exam_name: e.target.options[e.target.selectedIndex].text }))}
+                >
+                  <option value="all-boards">All School Boards (NCERT/BSEB/CBSE)</option>
+                  <option value="bihar-board">Bihar Board (BSEB)</option>
+                  <option value="cbse">CBSE Board</option>
+                  <option value="up-board">UP Board</option>
+                  <option value="bpsc">BPSC CCE</option>
+                  <option value="upsc-cse">UPSC CSE (IAS)</option>
+                  <option value="ssc-cgl">SSC / Railway / Police</option>
+                  <option value="neet-ug">NEET UG</option>
+                  <option value="jee-main">JEE Main</option>
+                </select>
+                <input className="sv-input" placeholder="Subject (e.g. Mathematics)" value={newPdfForm.subject_name} onChange={(e) => setNewPdfForm((v) => ({ ...v, subject_name: e.target.value }))} required />
+              </div>
+              <input className="sv-input" placeholder="PDF Title (e.g. Class 10 Bihar Board Maths VVI Notes)" value={newPdfForm.title} onChange={(e) => setNewPdfForm((v) => ({ ...v, title: e.target.value }))} required />
+              <input className="sv-input" placeholder="Official / Drive HTTPS PDF URL (https://...)" value={newPdfForm.pdf_url} onChange={(e) => setNewPdfForm((v) => ({ ...v, pdf_url: e.target.value }))} required />
+              {pdfFolderMsg && <div className="sv-alert sv-alert-info">{pdfFolderMsg}</div>}
+              <button className="sv-btn sv-btn-primary" type="submit">Add PDF to {newPdfForm.class_or_level} Folder</button>
+            </form>
+
+            {pdfResources.length > 0 && (
+              <div className="sv-table-wrap" style={{ marginBottom: 20 }}>
+                <table className="sv-table">
+                  <thead><tr><th>Class / Folder</th><th>Exam</th><th>Subject</th><th>PDF Title</th><th>Source</th><th>Action</th></tr></thead>
+                  <tbody>
+                    {pdfResources.map((r) => (
+                      <tr key={String(r.id)}>
+                        <td><span className="sv-badge sv-badge-primary">{String(r.class_or_level)}</span></td>
+                        <td>{String(r.exam_name)}</td>
+                        <td>{String(r.subject_name)}</td>
+                        <td><a href={String(r.pdf_url)} target="_blank" rel="noreferrer">{String(r.title)}</a></td>
+                        <td>{String(r.source_authority)}</td>
+                        <td><button className="sv-btn sv-btn-sm" onClick={() => void deletePdfResource(String(r.id))}>Delete</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            <SectionHeader title="Uploaded PDF OCR Queue" subtitle="Page-wise OCR status & extraction queue" />
             {docs.length > 0 ? (
               <div className="sv-table-wrap">
                 <table className="sv-table">
@@ -509,7 +703,7 @@ export const AdminControlCenter: React.FC = () => {
           </div>
         )}
 
-        {["knowledge_db", "users", "exams", "content", "payments", "security", "settings"].includes(section) && (
+        {["knowledge_db", "users", "exams", "content", "payments", "support_desk", "security", "settings"].includes(section) && (
           <div className="sv-card">
             <SectionHeader title={ADMIN_NAV.find((n) => n.id === section)?.label || "Module"} subtitle="Live backend-backed admin data; unavailable actions are not simulated." />
             {adminLoadError && <div className="sv-alert sv-alert-warn">{adminLoadError}</div>}
@@ -521,8 +715,78 @@ export const AdminControlCenter: React.FC = () => {
             {adminMutationMsg && <div className="sv-alert sv-alert-info">{adminMutationMsg}</div>}
             {section === "users" && (adminUsers.length ? <div className="sv-table-wrap"><table className="sv-table"><thead><tr><th>User</th><th>Roles</th><th>State</th><th>Change state</th></tr></thead><tbody>{adminUsers.map((u) => <tr key={String(u.id)}><td><strong>{String(u.full_name || "—")}</strong><br/><small>{String(u.email)}</small></td><td>{(u.roles || []).join(", ") || "—"}</td><td>{String(u.account_state)}</td><td><select className="sv-select" value={userStateDrafts[String(u.id)] ?? String(u.account_state)} onChange={(e) => setUserStateDrafts((d) => ({...d,[String(u.id)]:e.target.value}))}><option value="active">Active</option><option value="limited">Limited</option><option value="suspended">Suspended</option><option value="deactivated">Deactivated</option><option value="pending_verification">Pending verification</option></select><button className="sv-btn sv-btn-sm" style={{marginTop:6}} disabled={!userStateDrafts[String(u.id)] || userStateDrafts[String(u.id)] === String(u.account_state)} onClick={() => void saveUserState(String(u.id))}>Save state</button></td></tr>)}</tbody></table></div> : <EmptyState title="No users returned" description="The authorized user directory is empty or your account lacks admin permissions."/>)}
             {section === "payments" && (paymentOrders.length ? <div className="sv-table-wrap"><table className="sv-table"><thead><tr><th>Order</th><th>Customer</th><th>Plan</th><th>Amount</th><th>Status</th><th>Verified</th><th>Created</th></tr></thead><tbody>{paymentOrders.map((o)=><tr key={String(o.id)}><td>{String(o.gateway_order_id || o.id)}</td><td>{String(o.email)}</td><td>{String(o.plan)}</td><td>₹{String(o.amount_inr)}</td><td>{String(o.status)}</td><td>{o.backend_verified ? "Yes" : "No"}</td><td>{String(o.created_at)}</td></tr>)}</tbody></table><small className="sv-text-muted">Payment records are read-only here; only verified gateway webhooks may change payment state.</small></div> : <EmptyState title="No payment orders" description="No real payment orders have been recorded. No sample transactions are shown."/>)}
+            {section === "payments" && (
+              <div className="sv-grid" style={{ gap: 16, marginTop: 18 }}>
+                <div className="sv-card-subtle">
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <strong>100% Topper Fee-Back Refund Claims</strong>
+                    <button className="sv-btn sv-btn-sm sv-btn-primary" onClick={() => void loadFeeRefundClaims()}>Load Claims</button>
+                  </div>
+                  {feeRefundClaims.length === 0 ? (
+                    <p style={{ fontSize: 12, marginTop: 8 }}>Click "Load Claims" to view pending student Fee-Back claims.</p>
+                  ) : (
+                    feeRefundClaims.map((c) => (
+                      <div key={String(c.id)} style={{ padding: 10, borderBottom: "1px solid var(--sv-border)" }}>
+                        <strong>{String(c.student_name)} · {String(c.exam_name)} ({String(c.score_or_rank)})</strong>
+                        <p style={{ fontSize: 12 }}>Roll: {String(c.roll_number)} · UPI: {String(c.upi_id)} · Refund: ₹{String(c.calculated_refund_inr)} · Status: {String(c.status)}</p>
+                        <div style={{ display: "flex", gap: 8 }}>
+                          <button className="sv-btn sv-btn-sm sv-btn-primary" onClick={() => void reviewFeeRefundClaim(String(c.id), "paid")}>Mark Paid</button>
+                          <button className="sv-btn sv-btn-sm" onClick={() => void reviewFeeRefundClaim(String(c.id), "rejected")}>Reject</button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <form className="sv-card-subtle sv-grid" style={{ gap: 8 }} onSubmit={(e) => void scheduleMonthlyLiveTest(e)}>
+                  <strong>Schedule New Monthly Live Mega Prize Test (1-Day Advance Form Gate)</strong>
+                  <input className="sv-input" value={monthlyLiveTitle} onChange={(e) => setMonthlyLiveTitle(e.target.value)} placeholder="Monthly Test Title" required />
+                  <input className="sv-input" value={monthlyLivePrize1} onChange={(e) => setMonthlyLivePrize1(e.target.value)} placeholder="Rank 1 Cash Prize (INR)" required />
+                  {monthlyLiveMsg && <div className="sv-alert sv-alert-info">{monthlyLiveMsg}</div>}
+                  <button className="sv-btn sv-btn-primary" type="submit">Create Monthly Live Mega Prize Test</button>
+                </form>
+              </div>
+            )}
             {section === "settings" && (featureFlags.length ? <div className="sv-grid">{featureFlags.map((f)=><div className="sv-card-subtle" key={String(f.id)} style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center"}}><div><strong>{String(f.key)}</strong><p style={{margin:"4px 0",fontSize:12}}>{String(f.description || "")}</p><small>Rollout: {String(f.rollout_percentage)}%</small></div><button className="sv-btn sv-btn-sm" onClick={()=>void toggleFeatureFlag(f)}>{f.is_enabled ? "Disable" : "Enable"}</button></div>)}</div> : <EmptyState title="No feature flags configured" description="Feature flags are loaded from the backend. No defaults or fake settings are shown."/>)}
-            {!["knowledge_db","exams","content","security","users","payments","settings"].includes(section) && <EmptyState icon={<IconShield size={22}/>} title="This admin module needs additional implementation" description={`The ${section.replace("_"," ")} module has no complete admin workflow yet. It is not presented as working.`}/>}
+            {section === "support_desk" && (
+              <div className="sv-grid" style={{ gap: 14 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <strong>Student 1-Tap Support Tickets ({supportTickets.length})</strong>
+                  <button className="sv-btn sv-btn-sm sv-btn-primary" onClick={() => void loadSupportTickets()}>Refresh Tickets</button>
+                </div>
+                {supportAdminMsg && <div className="sv-alert sv-alert-info">{supportAdminMsg}</div>}
+                {supportTickets.length === 0 ? (
+                  <EmptyState title="No student support tickets loaded" description="Click Refresh Tickets to load live student support queries." />
+                ) : (
+                  supportTickets.map((t) => (
+                    <div key={String(t.id)} className="sv-card-subtle" style={{ padding: 12 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between" }}>
+                        <strong>{String(t.subject)} ({String(t.category)})</strong>
+                        <span className="sv-badge sv-badge-primary">{String(t.status).toUpperCase()}</span>
+                      </div>
+                      <small>{String(t.user_name)} · {String(t.user_email)} · Priority: {String(t.priority)}</small>
+                      <div style={{ marginTop: 8 }}>
+                        {(t.messages || []).map((m: Record<string, any>) => (
+                          <div key={String(m.id)} style={{ fontSize: 12.5, padding: "6px 8px", marginBottom: 4, borderRadius: 6, background: m.is_staff_reply ? "#DCFCE7" : "#F1F5F9" }}>
+                            <strong>{m.is_staff_reply ? "Admin" : String(m.sender_name)}:</strong> {String(m.body)}
+                          </div>
+                        ))}
+                      </div>
+                      <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                        <input
+                          className="sv-input"
+                          style={{ flex: 1 }}
+                          placeholder="Type reply for student..."
+                          value={supportReplyDrafts[String(t.id)] || ""}
+                          onChange={(e) => setSupportReplyDrafts((d) => ({ ...d, [String(t.id)]: e.target.value }))}
+                        />
+                        <button className="sv-btn sv-btn-sm sv-btn-primary" onClick={() => void replySupportTicket(String(t.id), "resolved")}>Reply &amp; Resolve</button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+            {!["knowledge_db","exams","content","security","users","payments","support_desk","settings"].includes(section) && <EmptyState icon={<IconShield size={22}/>} title="This admin module needs additional implementation" description={`The ${section.replace("_"," ")} module has no complete admin workflow yet. It is not presented as working.`}/>}
           </div>
         )}
       </main>
