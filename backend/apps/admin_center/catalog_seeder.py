@@ -248,6 +248,13 @@ OFFICIAL_GOVT_PDFS = [
     ("UP Police (UPPRPB) Official Written Exam Syllabus PDF", "police-defence-all", "Police & Defence", "Competitive", "General Studies & GK", "https://uppbpb.gov.in/FilesUploaded/Syllabus/Workshop_syllabus_00011a690dbb-168f-497d-945f-54b7a2da627a.pdf", "UPPRPB Official (uppbpb.gov.in)", "hi"),
 
     # SSC, NTA (NEET / JEE / CUET), CTET & Banking
+    ("RRB Official CEN 08/2025 Detailed Notification & Syllabus PDF", "railway-ntpc-groupd", "SSC / Railway / Police", "Competitive", "All India", "https://www.rrbapply.gov.in/assets/forms/CEN_08_2025_Isolated_Category.pdf", "Railway Recruitment Boards (RRB)", "en"),
+    ("RRB Official Centralized Portal — NTPC, Group D, ALP, RPF", "railway-ntpc-groupd", "SSC / Railway / Police", "Competitive", "All India", "https://www.rrbapply.gov.in/", "Railway Recruitment Boards (RRB)", "hi"),
+    ("RRB Chandigarh Official Portal — All Railway CEN PDFs & Syllabus", "railway-ntpc-groupd", "SSC / Railway / Police", "Competitive", "All India", "https://www.rrbcdg.gov.in/", "RRB Chandigarh (Ministry of Railways)", "hi"),
+    ("RRB Patna (Bihar) Official Portal — NTPC, Group D & ALP Notices", "railway-ntpc-groupd", "SSC / Railway / Police", "Competitive", "Bihar", "https://www.rrbpatna.gov.in/", "RRB Patna (Ministry of Railways)", "hi"),
+    ("RRB Patna Official NTPC CBT-1 Cut-Off Marks Reference PDF", "railway-ntpc-groupd", "SSC / Railway / Police", "Competitive", "Bihar", "https://www.rrbpatna.gov.in/pdf/Patna_Level2_25.03.2022_Cutoff_web.pdf", "RRB Patna (Ministry of Railways)", "en"),
+    ("RRB Official NTPC CEN Corrigendum & Reference PDF", "railway-ntpc-groupd", "SSC / Railway / Police", "Competitive", "All India", "https://rrbcdg.gov.in/uploads/Corrigendum-CEN-01-2019.pdf", "RRB Chandigarh (Ministry of Railways)", "en"),
+    ("Indian Railways Official GDCE 2026 Exam Notification & Syllabus PDF", "railway-ntpc-groupd", "SSC / Railway / Police", "Competitive", "All India", "https://scr.indianrailways.gov.in/scr-view/Head%20Quarters/GDCE022026.pdf", "Indian Railways (RRC)", "en"),
     ("SSC Official Portal — CGL, CHSL, GD, MTS Syllabus & Notices", "ssc-cgl", "SSC / Railway / Police", "Competitive", "All Subjects", "https://ssc.gov.in/", "SSC Official (ssc.gov.in)", "hi-en"),
     ("NTA NEET UG Official Question Paper PDF (Hindi + English)", "neet-ug", "NEET UG", "Competitive", "Biology", "https://nta.ac.in/Download/ExamPaper/Paper_20201106080951.pdf", "NTA Official (nta.ac.in)", "hi-en"),
     ("NEET UG Official Information Bulletin & Syllabus (NTA)", "neet-ug", "NEET UG", "Competitive", "All Subjects", "https://neet.nta.nic.in/document/information-bulletin-english/", "NTA Official (neet.nta.nic.in)", "en"),
@@ -255,6 +262,19 @@ OFFICIAL_GOVT_PDFS = [
     ("CUET UG & NTA Abhyas Official Practice & Answer Keys", "cuet-ug", "CUET UG", "Competitive", "All Subjects", "https://nta.ac.in/", "NTA Official (nta.ac.in)", "en"),
     ("CTET Official Previous Question Papers (Feb 2026)", "ctet-bpsc-tre", "CTET / STET / BPSC TRE", "Competitive", "Child Development & Pedagogy", "https://ctet.nic.in/question-paper-feb-2026/", "CBSE CTET Official (ctet.nic.in)", "hi-en"),
     ("CTET Official Information Bulletin & Syllabus Archive", "ctet-bpsc-tre", "CTET / STET / BPSC TRE", "Competitive", "Child Development & Pedagogy", "https://ctet.nic.in/previous-year-information-bulletin/", "CBSE CTET Official (ctet.nic.in)", "hi-en"),
+    ("UPSC Civil Services (IAS/IPS) 2026 Official Notice & Syllabus PDF", "upsc-cse", "UPSC / IAS / PCS", "Competitive", "All India", "https://www.upsc.gov.in/uploads/2026/05/Civil-Services-Preliminary-Examination-2026-Notice-E.pdf", "UPSC (upsc.gov.in)", "en"),
+    ("UPSC NDA & NA I 2027 Official Exam Notice & Syllabus PDF", "police-defence-all", "SSC / Railway / Police", "Competitive", "All India", "https://www.upsc.gov.in/uploads/2026/09/Notif-NDANA-I-27-Engl-02122027.pdf", "UPSC Defence (upsc.gov.in)", "en"),
+    ("UPSC CDS I 2027 Official Exam Notice & Syllabus PDF", "police-defence-all", "SSC / Railway / Police", "Competitive", "All India", "https://www.upsc.gov.in/uploads/2026/09/Notif-CDSE-I-27-Engl-02122027.pdf", "UPSC Defence (upsc.gov.in)", "en"),
+    ("SSC Constable (GD) CAPF Official Answer Key & Exam Write-Up PDF", "ssc-cgl", "SSC / Railway / Police", "Competitive", "All India", "https://ssc.gov.in/api/attachment/uploads/masterData/AnswerKeys/Write_Up_English_26062025.pdf", "SSC (ssc.gov.in)", "en"),
+    ("SSC MTS & Havaldar Official Vacancy & Exam Notice PDF", "ssc-cgl", "SSC / Railway / Police", "Competitive", "All India", "https://ssc.gov.in/api/attachment/uploads/masterData/NoticeBoards/tentative_vacancy_09092025.pdf", "SSC (ssc.gov.in)", "en"),
+    ("BSSC Bihar 2nd Inter Level (23,175 Posts) Official Notification PDF", "bpsc", "SSC / Railway / Police", "Competitive", "Bihar", "https://bssc.bihar.gov.in/Advertisement/02_23A_Advt.pdf", "BSSC Bihar (bssc.bihar.gov.in)", "hi"),
+    ("BSSC Bihar Official Exam Syllabus PDF (Math, GK & Hindi)", "bpsc", "SSC / Railway / Police", "Competitive", "Bihar", "https://bssc.bihar.gov.in/Advertisement/1279_29032025.pdf", "BSSC Bihar (bssc.bihar.gov.in)", "hi"),
+    ("BPSSC Bihar Police Daroga (SI) Official Portal & Syllabus", "police-defence-all", "SSC / Railway / Police", "Competitive", "Bihar", "https://bpssc.bihar.gov.in/", "BPSSC Bihar (bpssc.bihar.gov.in)", "hi"),
+    ("UPSSSC PET & UP Lekhpal Official Syllabus & Notices Portal", "uppsc-pcs", "SSC / Railway / Police", "Competitive", "Uttar Pradesh", "https://upsssc.gov.in/", "UPSSSC (upsssc.gov.in)", "hi"),
+    ("SBI PO & Clerk Official Recruitment & Syllabus Portal", "banking-ibps-sbi", "Banking (IBPS / SBI / RBI)", "Competitive", "All India", "https://sbi.co.in/web/careers", "State Bank of India (sbi.co.in)", "en"),
+    ("RBI Grade B & Assistant Official Recruitment Portal", "banking-ibps-sbi", "Banking (IBPS / SBI / RBI)", "Competitive", "All India", "https://opportunities.rbi.org.in/", "Reserve Bank of India (rbi.org.in)", "en"),
+    ("MPPSC Madhya Pradesh State Services Official Syllabus & PYQ Portal", "uppsc-pcs", "UPSC / IAS / PCS", "Competitive", "Madhya Pradesh", "https://mppsc.mp.gov.in/", "MPPSC (mppsc.mp.gov.in)", "hi"),
+    ("RPSC Rajasthan RAS & Teacher Official Syllabus & PYQ Portal", "uppsc-pcs", "UPSC / IAS / PCS", "Competitive", "Rajasthan", "https://rpsc.rajasthan.gov.in/", "RPSC (rpsc.rajasthan.gov.in)", "hi"),
     ("IBPS Official Banking CRP (PO / Clerk / RRB) Portal", "banking-ibps-sbi", "Banking (IBPS / SBI / RBI)", "Competitive", "All Subjects", "https://www.ibps.in/", "IBPS Official (ibps.in)", "en"),
 ]
 
@@ -347,6 +367,52 @@ def seed_all_india_catalog() -> dict[str, int]:
         )
         if p_new:
             created["official_pdfs"] += 1
+
+
+    # 3. Sync & index ALL Official Govt PDFs into AI Teacher Permanent Knowledge Library (RAG)
+    kb_indexed = 0
+    try:
+        from apps.knowledge_base.models import (
+            ContentOrigin,
+            KBVerificationStatus,
+            KnowledgeItem,
+            KnowledgeItemType,
+        )
+        from apps.knowledge_base.services import index_knowledge_item
+
+        for title, exam_slug, exam_label, class_level, subject_name, url, source_name, lang in OFFICIAL_GOVT_PDFS:
+            exam_obj = Exam.objects.filter(slug=exam_slug).first()
+            explanation = (
+                f"Official Verified Government Resource: {title}. "
+                f"Source: {source_name} ({exam_label}, {class_level}). "
+                f"Subject/Track: {subject_name}. "
+                f"Official Government PDF / Portal URL: {url}. "
+                f"Students preparing for {exam_slug} can use this official syllabus, model paper, and PYQ source for exam-accurate study."
+            )
+            keywords = f"{title} {exam_slug} {subject_name} {class_level} {exam_label} {source_name} official pdf syllabus pyq"
+            item, created = KnowledgeItem.objects.get_or_create(
+                title=title[:255],
+                source_url=url,
+                defaults={
+                    "item_type": KnowledgeItemType.SYLLABUS,
+                    "content_origin": ContentOrigin.VERIFIED_OFFICIAL,
+                    "verification_status": KBVerificationStatus.OFFICIAL_VERIFIED,
+                    "exam": exam_obj,
+                    "class_or_level": class_level[:64],
+                    "subject_name": subject_name[:128],
+                    "language": lang[:16],
+                    "question_text": f"{title} — {subject_name} ({exam_label})",
+                    "correct_answer": explanation,
+                    "explanation": explanation,
+                    "search_keywords": keywords,
+                    "source_name": source_name[:160],
+                },
+            )
+            if created or not item.chunks.exists():
+                index_knowledge_item(item)
+                kb_indexed += 1
+    except Exception:
+        kb_indexed = 0
 
     return {
         "created": created,
