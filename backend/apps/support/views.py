@@ -9,11 +9,46 @@ from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 
 from apps.accounts.models import CanonicalRole
+from apps.core.models import PlatformSetting
 from apps.core.responses import api_response
 from .models import SupportTicket, SupportTicketMessage
 
 VALID_CATEGORIES = {"payment", "plan", "exam_form", "bug", "other"}
 VALID_STATUSES = {"open", "in_progress", "resolved"}
+
+SUPPORT_CONFIG_KEY = "support_whatsapp_config"
+DEFAULT_SUPPORT_HOURS = "9:00 AM - 9:00 PM IST (Daily)"
+DEFAULT_RESPONSE_SLA = "Usually replies within 15 minutes on WhatsApp"
+
+
+def _normalize_whatsapp_digits(raw_phone: str) -> str:
+    digits = "".join(ch for ch in (raw_phone or "") if ch.isdigit())
+    if len(digits) == 10:
+        return f"91{digits}"
+    return digits
+
+
+def _get_support_settings() -> dict:
+    env_phone = (os.environ.get("STUDYVERSE_SUPPORT_WHATSAPP") or "919876543210").strip()
+    fallback_digits = _normalize_whatsapp_digits(env_phone) or "919876543210"
+    setting = PlatformSetting.objects.filter(key=SUPPORT_CONFIG_KEY).first()
+    if setting and isinstance(setting.value_json, dict) and setting.value_json.get("whatsapp_number"):
+        saved_digits = _normalize_whatsapp_digits(str(setting.value_json.get("whatsapp_number", "")))
+        if saved_digits:
+            return {
+                "whatsapp_number": saved_digits,
+                "support_hours": str(setting.value_json.get("support_hours") or DEFAULT_SUPPORT_HOURS).strip(),
+                "response_sla": str(setting.value_json.get("response_sla") or DEFAULT_RESPONSE_SLA).strip(),
+                "source": "admin_panel",
+                "updated_at": setting.updated_at.isoformat(),
+            }
+    return {
+        "whatsapp_number": fallback_digits,
+        "support_hours": DEFAULT_SUPPORT_HOURS,
+        "response_sla": DEFAULT_RESPONSE_SLA,
+        "source": "env_default",
+        "updated_at": None,
+    }
 
 
 def _is_support_admin(user) -> bool:
@@ -62,16 +97,17 @@ def _serialize_ticket(ticket: SupportTicket, include_internal: bool = False) -> 
 @permission_classes([IsAuthenticated])
 def support_config_view(request):
     """Returns official WhatsApp Direct Support config for 1-tap student help."""
-    raw_phone = (os.environ.get("STUDYVERSE_SUPPORT_WHATSAPP") or "919876543210").strip()
-    digits = "".join(ch for ch in raw_phone if ch.isdigit()) or "919876543210"
+    cfg = _get_support_settings()
+    digits = cfg["whatsapp_number"]
     student_label = (request.user.full_name or request.user.email or "Student").strip()
     prefill = f"Namaste STUDYVERSE AI Support, mera naam {student_label} ({request.user.email}) hai. Mujhe madad chahiye:"
     return api_response(
         {
             "whatsapp_number": digits,
             "whatsapp_url": f"https://wa.me/{digits}?text={quote(prefill)}",
-            "support_hours": "9:00 AM - 9:00 PM IST (Daily)",
-            "response_sla": "Usually replies within 15 minutes on WhatsApp",
+            "support_hours": cfg["support_hours"],
+            "response_sla": cfg["response_sla"],
+            "source": cfg["source"],
             "categories": [
                 {"code": "payment", "label": "Payment / UPI Issue"},
                 {"code": "plan", "label": "Plan / Live Class Upgrade"},
@@ -79,6 +115,59 @@ def support_config_view(request):
                 {"code": "bug", "label": "App Problem / Bug"},
                 {"code": "other", "label": "General Doubt / Help"},
             ],
+        }
+    )
+
+
+@api_view(["GET", "POST", "PUT"])
+@permission_classes([IsAuthenticated])
+def admin_support_config_view(request):
+    """Admin endpoint to view or update the live WhatsApp Direct Support number & hours."""
+    if not _is_support_admin(request.user):
+        return api_response(success=False, error={"code": "FORBIDDEN", "message": "Admin access required."}, status=403)
+
+    if request.method == "GET":
+        cfg = _get_support_settings()
+        cfg["whatsapp_preview_url"] = f"https://wa.me/{cfg['whatsapp_number']}?text={quote('Namaste STUDYVERSE AI Support!')}"
+        return api_response(cfg)
+
+    raw_number = str(request.data.get("whatsapp_number") or "").strip()
+    digits = _normalize_whatsapp_digits(raw_number)
+    if len(digits) < 10 or len(digits) > 15:
+        return api_response(
+            success=False,
+            error={
+                "code": "INVALID_WHATSAPP_NUMBER",
+                "message": "Valid 10-digit mobile number ya country code ke saath (e.g. 919876543210) daalein.",
+            },
+            status=400,
+        )
+
+    support_hours = str(request.data.get("support_hours") or DEFAULT_SUPPORT_HOURS).strip()[:120] or DEFAULT_SUPPORT_HOURS
+    response_sla = str(request.data.get("response_sla") or DEFAULT_RESPONSE_SLA).strip()[:160] or DEFAULT_RESPONSE_SLA
+
+    setting, _ = PlatformSetting.objects.update_or_create(
+        key=SUPPORT_CONFIG_KEY,
+        defaults={
+            "value_json": {
+                "whatsapp_number": digits,
+                "support_hours": support_hours,
+                "response_sla": response_sla,
+                "updated_by": request.user.email,
+            },
+            "description": "Live WhatsApp Direct Support number, hours, and response SLA managed from Admin Panel.",
+            "is_public": True,
+        },
+    )
+    return api_response(
+        {
+            "whatsapp_number": digits,
+            "support_hours": support_hours,
+            "response_sla": response_sla,
+            "source": "admin_panel",
+            "updated_at": setting.updated_at.isoformat(),
+            "whatsapp_preview_url": f"https://wa.me/{digits}?text={quote('Namaste STUDYVERSE AI Support!')}",
+            "message": f"WhatsApp Support number +{digits} saved live!",
         }
     )
 

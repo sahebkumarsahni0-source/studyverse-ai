@@ -274,7 +274,7 @@ export const AdminControlCenter: React.FC = () => {
     if (section === "users") api.get<Record<string, any>>("/api/v1/admin-center/users/").then(r => { if (r.success) setAdminUsers(r.data.users || []); else setAdminLoadError(r.error?.message || "User directory unavailable."); }).catch(() => setAdminLoadError("User management API unavailable."));
     if (section === "payments") api.get<Record<string, any>>("/api/v1/admin-center/payments/").then(r => { if (r.success) setPaymentOrders(r.data.orders || []); else setAdminLoadError(r.error?.message || "Payment ledger unavailable."); }).catch(() => setAdminLoadError("Payment management API unavailable."));
     if (section === "settings") api.get<Record<string, any>>("/api/v1/admin-center/feature-flags/").then(r => { if (r.success) setFeatureFlags(r.data.flags || []); else setAdminLoadError(r.error?.message || "Feature flags unavailable."); }).catch(() => setAdminLoadError("Feature flag API unavailable."));
-    if (section === "support_desk") void loadSupportTickets();
+    if (section === "support_desk") { void loadSupportTickets(); void loadSupportConfig(); }
     if (section === "all_india_hub") void loadAllIndiaSummary();
     if (section === "current_affairs_admin") void loadAdminCurrentAffairs();
     if (section === "community_iq_admin") { void loadAdminCommunity(); void loadAdminImportantQs(); }
@@ -375,6 +375,12 @@ export const AdminControlCenter: React.FC = () => {
   const [supportTickets, setSupportTickets] = useState<Array<Record<string, any>>>([]);
   const [supportReplyDrafts, setSupportReplyDrafts] = useState<Record<string, string>>({});
   const [supportAdminMsg, setSupportAdminMsg] = useState("");
+  const [supportWhatsappNumber, setSupportWhatsappNumber] = useState("");
+  const [supportHours, setSupportHours] = useState("9:00 AM - 9:00 PM IST (Daily)");
+  const [supportSla, setSupportSla] = useState("Usually replies within 15 minutes on WhatsApp");
+  const [supportCfgSource, setSupportCfgSource] = useState("");
+  const [supportCfgSaving, setSupportCfgSaving] = useState(false);
+  const [supportCfgMsg, setSupportCfgMsg] = useState("");
   const [allIndiaSummary, setAllIndiaSummary] = useState<Record<string, any> | null>(null);
   const [seedingCatalog, setSeedingCatalog] = useState(false);
   const [seedCatalogMsg, setSeedCatalogMsg] = useState("");
@@ -601,6 +607,37 @@ export const AdminControlCenter: React.FC = () => {
     setIqForm({ prompt_text: "", prompt_text_hi: "", difficulty: "medium", question_type: "mcq", option_a: "", option_b: "", option_c: "", option_d: "", correct_option_key: "A", explanation: "", explanation_hi: "" });
     setCommIqMsg("Bilingual Important Question published to AI Important Questions Hub.");
     void loadAdminImportantQs();
+  };
+
+  const loadSupportConfig = async () => {
+    const res = await api.get<Record<string, any>>("/api/v1/support/admin/config/");
+    if (res.success && res.data) {
+      setSupportWhatsappNumber(String(res.data.whatsapp_number || ""));
+      setSupportHours(String(res.data.support_hours || "9:00 AM - 9:00 PM IST (Daily)"));
+      setSupportSla(String(res.data.response_sla || "Usually replies within 15 minutes on WhatsApp"));
+      setSupportCfgSource(String(res.data.source || ""));
+    }
+  };
+
+  const saveSupportConfig = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setSupportCfgSaving(true);
+    setSupportCfgMsg("");
+    const res = await api.post<Record<string, any>>("/api/v1/support/admin/config/", {
+      whatsapp_number: supportWhatsappNumber,
+      support_hours: supportHours,
+      response_sla: supportSla,
+    });
+    setSupportCfgSaving(false);
+    if (res.success && res.data) {
+      setSupportWhatsappNumber(String(res.data.whatsapp_number || supportWhatsappNumber));
+      setSupportHours(String(res.data.support_hours || supportHours));
+      setSupportSla(String(res.data.response_sla || supportSla));
+      setSupportCfgSource("admin_panel");
+      setSupportCfgMsg(String(res.data.message || "WhatsApp Support number updated live!"));
+    } else {
+      setSupportCfgMsg(res.error?.message || "Failed to update WhatsApp support number.");
+    }
   };
 
   const loadSupportTickets = async () => {
@@ -1080,6 +1117,65 @@ export const AdminControlCenter: React.FC = () => {
             {section === "settings" && (featureFlags.length ? <div className="sv-grid">{featureFlags.map((f)=><div className="sv-card-subtle" key={String(f.id)} style={{display:"flex",justifyContent:"space-between",gap:12,alignItems:"center"}}><div><strong>{String(f.key)}</strong><p style={{margin:"4px 0",fontSize:12}}>{String(f.description || "")}</p><small>Rollout: {String(f.rollout_percentage)}%</small></div><button className="sv-btn sv-btn-sm" onClick={()=>void toggleFeatureFlag(f)}>{f.is_enabled ? "Disable" : "Enable"}</button></div>)}</div> : <EmptyState title="No feature flags configured" description="Feature flags are loaded from the backend. No defaults or fake settings are shown."/>)}
             {section === "support_desk" && (
               <div className="sv-grid" style={{ gap: 14 }}>
+                <form className="sv-card-subtle" onSubmit={(e) => void saveSupportConfig(e)} style={{ padding: 14, borderLeft: "4px solid #16A34A", display: "grid", gap: 10 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", flexWrap: "wrap", gap: 8 }}>
+                    <div>
+                      <strong>WhatsApp Direct Support Number (Live Android + Web)</strong>
+                      <div style={{ fontSize: 12, opacity: 0.75 }}>
+                        Yahan number save karte hi Android app aur Web dono me turant update ho jayega (bina APK rebuild).
+                      </div>
+                    </div>
+                    <span className="sv-badge sv-badge-primary">
+                      {supportCfgSource === "admin_panel" ? "Live from Admin Panel" : "Default / Env"}
+                    </span>
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))", gap: 10 }}>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                      <span>WhatsApp Number (10-digit ya 91XXXXXXXXXX)</span>
+                      <input
+                        className="sv-input"
+                        value={supportWhatsappNumber}
+                        onChange={(e) => setSupportWhatsappNumber(e.target.value)}
+                        placeholder="e.g. 919876543210"
+                        required
+                      />
+                    </label>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                      <span>Support Hours</span>
+                      <input
+                        className="sv-input"
+                        value={supportHours}
+                        onChange={(e) => setSupportHours(e.target.value)}
+                        placeholder="9:00 AM - 9:00 PM IST (Daily)"
+                      />
+                    </label>
+                    <label style={{ display: "grid", gap: 4, fontSize: 12.5 }}>
+                      <span>Response Time / SLA</span>
+                      <input
+                        className="sv-input"
+                        value={supportSla}
+                        onChange={(e) => setSupportSla(e.target.value)}
+                        placeholder="Usually replies within 15 minutes on WhatsApp"
+                      />
+                    </label>
+                  </div>
+                  {supportCfgMsg && <div className="sv-alert sv-alert-info">{supportCfgMsg}</div>}
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button className="sv-btn sv-btn-sm sv-btn-primary" type="submit" disabled={supportCfgSaving}>
+                      {supportCfgSaving ? "Saving..." : "Save WhatsApp Support Number"}
+                    </button>
+                    {supportWhatsappNumber.replace(/\D/g, "").length >= 10 && (
+                      <a
+                        className="sv-btn sv-btn-sm"
+                        href={`https://wa.me/${supportWhatsappNumber.replace(/\D/g, "").length === 10 ? "91" + supportWhatsappNumber.replace(/\D/g, "") : supportWhatsappNumber.replace(/\D/g, "")}?text=Namaste%20STUDYVERSE%20AI%20Support`}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Test WhatsApp Link ↗
+                      </a>
+                    )}
+                  </div>
+                </form>
                 <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                   <strong>Student 1-Tap Support Tickets ({supportTickets.length})</strong>
                   <button className="sv-btn sv-btn-sm sv-btn-primary" onClick={() => void loadSupportTickets()}>Refresh Tickets</button>
