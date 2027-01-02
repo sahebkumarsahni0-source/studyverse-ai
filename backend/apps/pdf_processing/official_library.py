@@ -1,7 +1,7 @@
 """Verified Official Public Government / NCERT / CBSE / UPSC Study PDF Catalog.
 
 Every link points ONLY to official public government education portals (never pirated or
-copyrighted third-party coaching files) and is strictly separated by Class (Class 6–12) and
+copyrighted third-party coaching files) and is strictly separated by Class (Class 1–12) and
 Competitive Exam so zero cross-class mixing occurs in either Admin Panel or Student App.
 """
 from __future__ import annotations
@@ -48,7 +48,11 @@ OFFICIAL_PUBLIC_PDFS = [
 
 
 def ensure_default_official_pdfs() -> None:
-    """Idempotently seed verified official public Class-wise & Exam-wise PDFs."""
+    """Idempotently seed all verified official public Class-wise & Competitive Exam PDFs (including 62+ Central/State Govt PDFs)."""
+    existing_count = StudyPDFResource.objects.filter(is_official_public=True, is_active=True).count()
+    if existing_count >= 75:
+        return
+
     for item in OFFICIAL_PUBLIC_PDFS:
         StudyPDFResource.objects.get_or_create(
             title=item["title"],
@@ -63,3 +67,24 @@ def ensure_default_official_pdfs() -> None:
                 "is_active": True,
             },
         )
+
+    # Also auto-sync the complete 62+ Central & State Govt Exam PDFs (RRB, UPSC, SSC, BPSC, BSSC, Police, Banking, Boards)
+    try:
+        from apps.admin_center.catalog_seeder import OFFICIAL_GOVT_PDFS
+        for title, exam_slug, exam_name, cls, subj_name, pdf_url, auth_name, lang in OFFICIAL_GOVT_PDFS:
+            StudyPDFResource.objects.get_or_create(
+                title=title,
+                class_or_level=cls,
+                exam_slug=exam_slug,
+                defaults={
+                    "exam_name": exam_name,
+                    "subject_name": subj_name,
+                    "pdf_url": pdf_url,
+                    "source_authority": auth_name,
+                    "language": lang,
+                    "is_official_public": True,
+                    "is_active": True,
+                },
+            )
+    except Exception:
+        pass

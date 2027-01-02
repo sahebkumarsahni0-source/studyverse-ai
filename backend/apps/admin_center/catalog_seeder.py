@@ -390,7 +390,7 @@ def seed_all_india_catalog() -> dict[str, int]:
                 f"Students preparing for {exam_slug} can use this official syllabus, model paper, and PYQ source for exam-accurate study."
             )
             keywords = f"{title} {exam_slug} {subject_name} {class_level} {exam_label} {source_name} official pdf syllabus pyq"
-            item, created = KnowledgeItem.objects.get_or_create(
+            item, kb_created = KnowledgeItem.objects.get_or_create(
                 title=title[:255],
                 source_url=url,
                 defaults={
@@ -408,7 +408,7 @@ def seed_all_india_catalog() -> dict[str, int]:
                     "source_name": source_name[:160],
                 },
             )
-            if created or not item.chunks.exists():
+            if kb_created or not item.chunks.exists():
                 index_knowledge_item(item)
                 kb_indexed += 1
     except Exception:

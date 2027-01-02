@@ -12,24 +12,68 @@ from .official_library import ensure_default_official_pdfs
 from .services import approve_and_publish_pdf_question, get_next_pdf_question_for_student
 
 
+import re as _re
+
+_COMPETITIVE_EXAM_ALIASES = [
+    (("rrb", "railway", "ntpc", "group d", "group-d", "groupd", "alp", "rpf", "gdce"), ["railway-ntpc-groupd"]),
+    (("upsc", "ias", "ips", "ifs", "cse", "civil service"), ["upsc-cse"]),
+    (("nda", "cds", "cdse", "afcat", "defence", "army", "agniveer", "navy", "airforce"), ["nda", "police-defence-all", "upsc-cse"]),
+    (("ssc", "cgl", "chsl", "mts", "cpo", "steno", "gd"), ["ssc-cgl", "police-defence-all"]),
+    (("bpsc", "bssc", "bpssc", "bihar daroga", "bihar police", "bihar ssc"), ["bpsc", "police-defence-all"]),
+    (("uppsc", "upsssc", "pet", "lekhpal", "up police", "mppsc", "rpsc", "ras", "state pcs"), ["uppsc-pcs", "police-defence-all"]),
+    (("bank", "sbi", "ibps", "rbi", "nabard", "lic", "po", "clerk"), ["banking-ibps-sbi"]),
+    (("police", "daroga", "constable", "si", "crpf", "bsf", "cisf", "itbp"), ["police-defence-all"]),
+    (("ctet", "tet", "stet", "uptet", "btet", "tre", "teacher", "kvs", "nvs", "dsssb"), ["ctet-bpsc-tre"]),
+    (("neet", "aiims", "medical"), ["neet-ug"]),
+    (("jee", "iit", "nit", "engineering"), ["jee-main"]),
+    (("cuet",), ["cuet-ug"]),
+]
+
+
+def _resolve_competitive_slugs(exam_raw: str) -> list[str]:
+    norm = (exam_raw or "").strip().lower().replace("_", " ").replace("-", " ")
+    if not norm:
+        return []
+    matched: list[str] = []
+    for keywords, slugs in _COMPETITIVE_EXAM_ALIASES:
+        if any(kw in norm for kw in keywords):
+            for sl in slugs:
+                if sl not in matched:
+                    matched.append(sl)
+    return matched
+
+
+def _is_school_class_label(value: str) -> bool:
+    return bool(_re.match(r"^class\s*\d{1,2}$", (value or "").strip(), _re.IGNORECASE))
+
+
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def student_scoped_pdf_library(request):
-    """Strictly scope visible PDFs to the student's selected Class/Exam/Subjects (zero cross-class leakage)."""
+    """Strictly scope visible PDFs to the student's selected Class/Exam (handles both School Classes 1-12 and State+Competitive Exams like Bihar + RRB Group D)."""
     profile = get_or_create_profile(request.user)
     class_filter = (request.GET.get("class_or_level") or profile.class_or_board or "").strip()
     exam_filter = (request.GET.get("exam") or profile.selected_exam or "").strip()
     subject_filter = (request.GET.get("subject") or "").strip()
 
+    is_school_class = _is_school_class_label(class_filter)
+    comp_slugs = _resolve_competitive_slugs(exam_filter)
+
     qs = PDFDocument.objects.filter(status__in=("published", "preview_ready"))
-    if class_filter:
+    if is_school_class:
         qs = qs.filter(Q(class_or_level__iexact=class_filter) | Q(class_or_level__icontains=class_filter))
     elif exam_filter:
-        qs = qs.filter(Q(class_or_level__icontains=exam_filter) | Q(title__icontains=exam_filter))
+        exam_clean = exam_filter.replace("-", " ").replace("_", " ")
+        q_doc = Q(class_or_level__icontains=exam_clean) | Q(title__icontains=exam_clean)
+        for sl in comp_slugs:
+            q_doc |= Q(class_or_level__icontains=sl) | Q(title__icontains=sl.split("-")[0])
+        qs = qs.filter(q_doc)
+    elif class_filter:
+        qs = qs.filter(Q(class_or_level__iexact=class_filter) | Q(class_or_level__icontains=class_filter))
 
     if subject_filter:
         qs = qs.filter(subject_name__icontains=subject_filter)
-    elif profile.selected_subjects_json:
+    elif is_school_class and profile.selected_subjects_json:
         sub_q = Q()
         for s in profile.selected_subjects_json:
             if isinstance(s, str) and s.strip():
@@ -46,24 +90,38 @@ def student_scoped_pdf_library(request):
     # Strictly scoped Official Public + Admin Class-wise/Exam-wise PDF Library (zero cross-class leakage)
     ensure_default_official_pdfs()
     res_qs = StudyPDFResource.objects.filter(is_active=True)
-    if class_filter:
+    if is_school_class:
         # School student: ONLY match their exact Class (e.g. "Class 10") — NEVER mix Class 12 or Competitive!
         res_qs = res_qs.filter(class_or_level__iexact=class_filter)
         if exam_filter and exam_filter.lower() in ("cbse", "bihar-board", "up-board", "icse"):
             res_qs = res_qs.filter(Q(exam_slug__iexact=exam_filter) | Q(exam_slug="all-boards"))
     elif exam_filter:
-        res_qs = res_qs.filter(Q(exam_slug__iexact=exam_filter) | Q(exam_name__icontains=exam_filter.replace("-", " ")))
+        # Competitive exam student (even if class_or_board stores State like "Bihar" or "UP"):
+        # Match their exact competitive exam family!
+        exam_clean = exam_filter.replace("-", " ").replace("_", " ").strip()
+        q_exam = Q(exam_slug__iexact=exam_filter) | Q(exam_name__icontains=exam_clean) | Q(title__icontains=exam_clean)
+        if comp_slugs:
+            q_exam |= Q(exam_slug__in=comp_slugs)
+        res_qs = res_qs.filter(class_or_level__iexact="Competitive").filter(q_exam)
+        # If state is Bihar/UP and exact exam returned nothing, fallback to state/all competitive PDFs
+        if not res_qs.exists():
+            res_qs = StudyPDFResource.objects.filter(is_active=True, class_or_level__iexact="Competitive")
+    elif class_filter:
+        exact_qs = res_qs.filter(Q(class_or_level__iexact=class_filter) | Q(exam_name__icontains=class_filter))
+        res_qs = exact_qs if exact_qs.exists() else res_qs.filter(class_or_level__iexact="Competitive")
     else:
         res_qs = res_qs.filter(class_or_level__iexact="Class 10")
 
     if subject_filter:
         res_qs = res_qs.filter(Q(subject_name__icontains=subject_filter) | Q(subject_name__iexact="All Subjects"))
-    elif profile.selected_subjects_json:
+    elif is_school_class and profile.selected_subjects_json:
         sub_q = Q(subject_name__iexact="All Subjects")
         for s in profile.selected_subjects_json:
             if isinstance(s, str) and s.strip():
                 sub_q |= Q(subject_name__icontains=s.strip())
-        res_qs = res_qs.filter(sub_q)
+        filtered_sub = res_qs.filter(sub_q)
+        if filtered_sub.exists():
+            res_qs = filtered_sub
 
     for r in res_qs[:60]:
         docs.append(
