@@ -27,7 +27,11 @@ type AdminSection =
   | "exams"
   | "content"
   | "payments"
+  | "all_india_hub"
   | "support_desk"
+  | "current_affairs_admin"
+  | "community_iq_admin"
+  | "banners_contests"
   | "security"
   | "settings";
 
@@ -36,13 +40,17 @@ const ADMIN_NAV: Array<{ id: AdminSection; label: string; icon: React.ReactNode 
   { id: "api_manager", label: "Centralized API Manager", icon: <IconKey size={16} /> },
   { id: "ai_providers", label: "AI Provider Manager", icon: <IconSparkles size={16} /> },
   { id: "knowledge_db", label: "Knowledge DB Manager", icon: <IconDatabase size={16} /> },
-  { id: "pdf_manager", label: "PDF Processing Manager", icon: <IconFileText size={16} /> },
+  { id: "pdf_manager", label: "PDF Library (Class 1–12 & Exams)", icon: <IconFileText size={16} /> },
   { id: "live_search", label: "Live Search & Sources", icon: <IconSearch size={16} /> },
   { id: "users", label: "User Management", icon: <IconUsers size={16} /> },
-  { id: "exams", label: "Exam Management", icon: <IconTrophy size={16} /> },
+  { id: "exams", label: "Classes, Boards & Exams", icon: <IconTrophy size={16} /> },
   { id: "content", label: "Content Verification", icon: <IconCheck size={16} /> },
   { id: "payments", label: "Payments & Payouts", icon: <IconCreditCard size={16} /> },
+  { id: "all_india_hub", label: "All-India Upgrade Hub", icon: <IconSparkles size={16} /> },
   { id: "support_desk", label: "Student Support Desk", icon: <IconUsers size={16} /> },
+  { id: "current_affairs_admin", label: "Current Affairs & Alerts", icon: <IconFileText size={16} /> },
+  { id: "community_iq_admin", label: "Community & Important Qs", icon: <IconDatabase size={16} /> },
+  { id: "banners_contests", label: "Banners, Live Tests & Fee-Back", icon: <IconTrophy size={16} /> },
   { id: "security", label: "Security & Audit Logs", icon: <IconShield size={16} /> },
   { id: "settings", label: "System Settings", icon: <IconSettings size={16} /> },
 ];
@@ -189,6 +197,12 @@ export const AdminControlCenter: React.FC = () => {
     if (section === "users") api.get<Record<string, any>>("/api/v1/admin-center/users/").then(r => { if (r.success) setAdminUsers(r.data.users || []); else setAdminLoadError(r.error?.message || "User directory unavailable."); }).catch(() => setAdminLoadError("User management API unavailable."));
     if (section === "payments") api.get<Record<string, any>>("/api/v1/admin-center/payments/").then(r => { if (r.success) setPaymentOrders(r.data.orders || []); else setAdminLoadError(r.error?.message || "Payment ledger unavailable."); }).catch(() => setAdminLoadError("Payment management API unavailable."));
     if (section === "settings") api.get<Record<string, any>>("/api/v1/admin-center/feature-flags/").then(r => { if (r.success) setFeatureFlags(r.data.flags || []); else setAdminLoadError(r.error?.message || "Feature flags unavailable."); }).catch(() => setAdminLoadError("Feature flag API unavailable."));
+    if (section === "support_desk") void loadSupportTickets();
+    if (section === "all_india_hub") void loadAllIndiaSummary();
+    if (section === "current_affairs_admin") void loadAdminCurrentAffairs();
+    if (section === "community_iq_admin") { void loadAdminCommunity(); void loadAdminImportantQs(); }
+    if (section === "pdf_manager") { void loadPdfFolders(selectedPdfClass, selectedPdfExam); }
+    if (section === "banners_contests") { void loadHomeBanners(); void loadFeeRefundClaims(); }
   }, [section]);
 
   const createKnowledgeItem = async (e: React.FormEvent) => {
@@ -284,6 +298,112 @@ export const AdminControlCenter: React.FC = () => {
   const [supportTickets, setSupportTickets] = useState<Array<Record<string, any>>>([]);
   const [supportReplyDrafts, setSupportReplyDrafts] = useState<Record<string, string>>({});
   const [supportAdminMsg, setSupportAdminMsg] = useState("");
+  const [allIndiaSummary, setAllIndiaSummary] = useState<Record<string, any> | null>(null);
+  const [seedingCatalog, setSeedingCatalog] = useState(false);
+  const [seedCatalogMsg, setSeedCatalogMsg] = useState("");
+  const [homeBanners, setHomeBanners] = useState<Array<Record<string, any>>>([]);
+  const [bannerForm, setBannerForm] = useState({ title: "", subtitle: "", image_url: "", target_screen: "Home" });
+  const [bannerMsg, setBannerMsg] = useState("");
+
+  const seedFullAllIndiaCatalog = async () => {
+    setSeedingCatalog(true);
+    setSeedCatalogMsg("");
+    try {
+      const res = await api.post<Record<string, any>>("/api/v1/admin-center/all-india/seed-catalog/", {});
+      if (res.success) {
+        const t = res.data?.totals || {};
+        setSeedCatalogMsg(`All-India Catalog Live! Categories: ${t.categories ?? 0}, Exams/Classes: ${t.exams ?? 0}, Subjects: ${t.subjects ?? 0}, Topics: ${t.topics ?? 0}`);
+        void loadAllIndiaSummary();
+        api.get<Record<string, any>>("/api/v1/exam-intelligence/exams/").then((r) => { if (r.success) setExamRows(r.data.exams || []); });
+      } else {
+        setSeedCatalogMsg(res.error?.message || "Catalog seed failed.");
+      }
+    } finally {
+      setSeedingCatalog(false);
+    }
+  };
+
+  const loadHomeBanners = async () => {
+    const res = await api.get<{ banners: Array<Record<string, any>> }>("/api/v1/admin-center/banners/");
+    if (res.success) setHomeBanners(res.data?.banners || []);
+  };
+
+  const addHomeBanner = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setBannerMsg("");
+    const res = await api.post<Record<string, any>>("/api/v1/admin-center/banners/", bannerForm);
+    if (!res.success) { setBannerMsg(res.error?.message || "Banner could not be added."); return; }
+    setBannerForm({ title: "", subtitle: "", image_url: "", target_screen: "Home" });
+    setBannerMsg("Home Banner published live to Student App.");
+    void loadHomeBanners();
+  };
+
+  const deleteHomeBanner = async (id: string) => {
+    const res = await api.delete<Record<string, any>>(`/api/v1/admin-center/banners/${id}/`);
+    setBannerMsg(res.success ? "Banner deleted." : (res.error?.message || "Delete failed."));
+    void loadHomeBanners();
+  };
+  const [caArticles, setCaArticles] = useState<Array<Record<string, any>>>([]);
+  const [caMsg, setCaMsg] = useState("");
+  const [caForm, setCaForm] = useState({ title: "", summary: "", language: "hi", primary_source_name: "PIB / Official Govt Portal", primary_source_url: "https://www.india.gov.in/" });
+  const [communityThreads, setCommunityThreads] = useState<Array<Record<string, any>>>([]);
+  const [importantQs, setImportantQs] = useState<Array<Record<string, any>>>([]);
+  const [commIqMsg, setCommIqMsg] = useState("");
+  const [iqForm, setIqForm] = useState({ prompt_text: "", prompt_text_hi: "", difficulty: "medium", question_type: "mcq", option_a: "", option_b: "", option_c: "", option_d: "", correct_option_key: "A", explanation: "", explanation_hi: "" });
+
+  const loadAllIndiaSummary = async () => {
+    const res = await api.get<Record<string, any>>("/api/v1/admin-center/all-india/summary/");
+    if (res.success) setAllIndiaSummary(res.data || null);
+    else setAdminLoadError(res.error?.message || "All-India summary unavailable.");
+  };
+
+  const loadAdminCurrentAffairs = async () => {
+    const res = await api.get<{ articles: Array<Record<string, any>> }>("/api/v1/admin-center/all-india/current-affairs/");
+    if (res.success) setCaArticles(res.data?.articles || []);
+    else setCaMsg(res.error?.message || "Could not load current affairs.");
+  };
+
+  const createCurrentAffairs = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCaMsg("");
+    const res = await api.post<Record<string, any>>("/api/v1/admin-center/all-india/current-affairs/", { ...caForm, is_published: true });
+    if (!res.success) { setCaMsg(res.error?.message || "Failed to publish article."); return; }
+    setCaForm({ title: "", summary: "", language: "hi", primary_source_name: "PIB / Official Govt Portal", primary_source_url: "https://www.india.gov.in/" });
+    setCaMsg("Current Affairs / Exam Update published live.");
+    void loadAdminCurrentAffairs();
+  };
+
+  const actionCurrentAffairs = async (id: string, action: "toggle_publish" | "delete") => {
+    const res = await api.post<Record<string, any>>(`/api/v1/admin-center/all-india/current-affairs/${id}/action/`, { action });
+    setCaMsg(res.success ? (action === "delete" ? "Article deleted." : "Publish status updated.") : (res.error?.message || "Action failed."));
+    void loadAdminCurrentAffairs();
+  };
+
+  const loadAdminCommunity = async () => {
+    const res = await api.get<{ threads: Array<Record<string, any>> }>("/api/v1/admin-center/all-india/community/");
+    if (res.success) setCommunityThreads(res.data?.threads || []);
+  };
+
+  const actionCommunityThread = async (id: string, action: "toggle_hide" | "toggle_resolve" | "delete") => {
+    const res = await api.post<Record<string, any>>(`/api/v1/admin-center/all-india/community/${id}/action/`, { action });
+    setCommIqMsg(res.success ? `Community thread updated (${action}).` : (res.error?.message || "Action failed."));
+    void loadAdminCommunity();
+  };
+
+  const loadAdminImportantQs = async () => {
+    const res = await api.get<{ questions: Array<Record<string, any>> }>("/api/v1/admin-center/all-india/important-questions/");
+    if (res.success) setImportantQs(res.data?.questions || []);
+  };
+
+  const createImportantQuestion = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setCommIqMsg("");
+    const res = await api.post<Record<string, any>>("/api/v1/admin-center/all-india/important-questions/", iqForm);
+    if (!res.success) { setCommIqMsg(res.error?.message || "Could not add important question."); return; }
+    setIqForm({ prompt_text: "", prompt_text_hi: "", difficulty: "medium", question_type: "mcq", option_a: "", option_b: "", option_c: "", option_d: "", correct_option_key: "A", explanation: "", explanation_hi: "" });
+    setCommIqMsg("Bilingual Important Question published to AI Important Questions Hub.");
+    void loadAdminImportantQs();
+  };
 
   const loadSupportTickets = async () => {
     const res = await api.get<{ tickets: Array<Record<string, any>> }>("/api/v1/support/admin/tickets/");
@@ -586,13 +706,13 @@ export const AdminControlCenter: React.FC = () => {
           <div className="sv-card">
             <SectionHeader
               title="Class-Wise & Exam-Wise PDF Folder Manager"
-              subtitle="Har Class (6–12) aur Competitive Exam ka alag folder — zero mixing! Kisi bhi folder par click karke us class ke PDFs dekhein ya add karein."
+              subtitle="Har Class (1–12), State/CBSE Boards aur Competitive Exam ka alag folder — zero mixing! Kisi bhi folder par click karke us class ke PDFs dekhein ya add karein."
             />
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginBottom: 14 }}>
               <button className="sv-btn sv-btn-sm sv-btn-primary" onClick={() => void loadPdfFolders(selectedPdfClass, selectedPdfExam)}>
                 Load / Refresh Class Folders
               </button>
-              {["Class 6", "Class 7", "Class 8", "Class 9", "Class 10", "Class 11", "Class 12", "Competitive"].map((cls) => (
+              {["Class 1", "Class 2", "Class 3", "Class 4", "Class 5", "Class 6", "Class 7", "Class 8", "Class 9", "Class 10", "Class 11", "Class 12", "Competitive"].map((cls) => (
                 <button
                   key={cls}
                   className={`sv-btn sv-btn-sm ${selectedPdfClass === cls ? "sv-btn-primary" : ""}`}
@@ -633,7 +753,7 @@ export const AdminControlCenter: React.FC = () => {
               <strong>Add New PDF Directly Inside: {newPdfForm.class_or_level} ({newPdfForm.exam_slug})</strong>
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
                 <select className="sv-select" value={newPdfForm.class_or_level} onChange={(e) => setNewPdfForm((v) => ({ ...v, class_or_level: e.target.value }))}>
-                  {["Class 6", "Class 7", "Class 8", "Class 9", "Class 10", "Class 11", "Class 12", "Competitive"].map((c) => (
+                  {["Class 1", "Class 2", "Class 3", "Class 4", "Class 5", "Class 6", "Class 7", "Class 8", "Class 9", "Class 10", "Class 11", "Class 12", "Competitive"].map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
                 </select>
@@ -651,6 +771,11 @@ export const AdminControlCenter: React.FC = () => {
                   <option value="ssc-cgl">SSC / Railway / Police</option>
                   <option value="neet-ug">NEET UG</option>
                   <option value="jee-main">JEE Main</option>
+                  <option value="railway-ntpc-groupd">Railway RRB NTPC / Group D</option>
+                  <option value="banking-ibps-sbi">Banking (IBPS / SBI / RBI)</option>
+                  <option value="ctet-bpsc-tre">CTET / STET / BPSC TRE</option>
+                  <option value="cuet-ug">CUET UG</option>
+                  <option value="police-defence-all">Police & Defence (NDA / Agniveer)</option>
                 </select>
                 <input className="sv-input" placeholder="Subject (e.g. Mathematics)" value={newPdfForm.subject_name} onChange={(e) => setNewPdfForm((v) => ({ ...v, subject_name: e.target.value }))} required />
               </div>
@@ -703,12 +828,12 @@ export const AdminControlCenter: React.FC = () => {
           </div>
         )}
 
-        {["knowledge_db", "users", "exams", "content", "payments", "support_desk", "security", "settings"].includes(section) && (
+        {["knowledge_db", "users", "exams", "content", "payments", "all_india_hub", "support_desk", "current_affairs_admin", "community_iq_admin", "banners_contests", "security", "settings"].includes(section) && (
           <div className="sv-card">
             <SectionHeader title={ADMIN_NAV.find((n) => n.id === section)?.label || "Module"} subtitle="Live backend-backed admin data; unavailable actions are not simulated." />
             {adminLoadError && <div className="sv-alert sv-alert-warn">{adminLoadError}</div>}
             {section === "knowledge_db" && <div className="sv-grid" style={{gap:16}}><form className="sv-card-subtle sv-grid" onSubmit={(e)=>void createKnowledgeItem(e)} style={{gap:10}}><strong>Add knowledge record (draft)</strong><input className="sv-input" value={knowledgeTitle} onChange={(e)=>setKnowledgeTitle(e.target.value)} placeholder="Title" required/><textarea className="sv-textarea" value={knowledgeQuestion} onChange={(e)=>setKnowledgeQuestion(e.target.value)} placeholder="Question / knowledge text" required/><textarea className="sv-textarea" value={knowledgeExplanation} onChange={(e)=>setKnowledgeExplanation(e.target.value)} placeholder="Explanation"/><small>New records are saved as AI-generated drafts. They are not published or labelled official PYQs.</small><button className="sv-btn sv-btn-primary" type="submit">Save draft to database</button></form><div className="sv-grid">{adminKnowledgeItems.length ? adminKnowledgeItems.map((item)=><div className="sv-card-subtle" key={String(item.id)} style={{marginBottom:8}}><p>{String(item.content_origin)} · {String(item.verification_status)} · {String(item.embedding_status)}</p><small>{String(item.exam || "No exam linked")} · {String(item.subject_name || "No subject")} · v{String(item.current_version)}</small><input className="sv-input" style={{marginTop:8}} value={knowledgeDrafts[String(item.id)]?.title ?? String(item.title || "")} onChange={e=>setKnowledgeDrafts(d=>({...d,[String(item.id)]:{title:e.target.value,question_text:d[String(item.id)]?.question_text ?? String(item.question_text || ""),explanation:d[String(item.id)]?.explanation ?? String(item.explanation || "")}}))}/><textarea className="sv-textarea" style={{marginTop:8}} value={knowledgeDrafts[String(item.id)]?.question_text ?? String(item.question_text || "")} onChange={e=>setKnowledgeDrafts(d=>({...d,[String(item.id)]:{title:d[String(item.id)]?.title ?? String(item.title || ""),question_text:e.target.value,explanation:d[String(item.id)]?.explanation ?? String(item.explanation || "")}}))}/><textarea className="sv-textarea" style={{marginTop:8}} value={knowledgeDrafts[String(item.id)]?.explanation ?? String(item.explanation || "")} onChange={e=>setKnowledgeDrafts(d=>({...d,[String(item.id)]:{title:d[String(item.id)]?.title ?? String(item.title || ""),question_text:d[String(item.id)]?.question_text ?? String(item.question_text || ""),explanation:e.target.value}}))}/><button className="sv-btn sv-btn-sm" style={{marginTop:8}} onClick={()=>void saveKnowledgeItem(String(item.id))}>Save version</button></div>) : <EmptyState title="No knowledge records" description="The database currently has no active records. No sample knowledge is inserted."/>}</div></div>}
-            {section === "exams" && <div className="sv-grid" style={{gap:16,marginBottom:18}}><form className="sv-card-subtle sv-grid" style={{gap:8}} onSubmit={(e)=>void createExam(e)}><strong>Create Exam Record</strong><input className="sv-input" placeholder="Exam name" value={newExam.name} onChange={e=>setNewExam(v=>({...v,name:e.target.value}))} required/><input className="sv-input" placeholder="Unique slug (e.g. bpsc)" value={newExam.slug} onChange={e=>setNewExam(v=>({...v,slug:e.target.value}))} required/><input className="sv-input" placeholder="Existing category slug" value={newExam.category_slug} onChange={e=>setNewExam(v=>({...v,category_slug:e.target.value}))} required/><input className="sv-input" placeholder="Existing authority code" value={newExam.authority_code} onChange={e=>setNewExam(v=>({...v,authority_code:e.target.value}))} required/><button className="sv-btn sv-btn-primary" type="submit">Create exam</button><small>Uses existing category and authority records. No syllabus or questions are invented.</small></form><div className="sv-card-subtle"><strong>Syllabus Versions & Approval</strong><select className="sv-select" value={selectedExamForSyllabus} onChange={e=>setSelectedExamForSyllabus(e.target.value)}><option value="">Choose exam</option>{examRows.map(e=><option key={String(e.slug)} value={String(e.slug)}>{String(e.name)}</option>)}</select><button className="sv-btn sv-btn-sm" style={{marginTop:8}} onClick={()=>void loadSyllabusVersions()} disabled={!selectedExamForSyllabus}>Load versions</button>{syllabusVersions.map(v=><div key={String(v.id)} style={{padding:10,borderBottom:"1px solid var(--sv-border)"}}><strong>Version {String(v.version_number)} · {String(v.label)}</strong><p style={{fontSize:12}}>{String(v.verification_status)} · {v.is_current?"Current":"Not current"} · {v.is_locked?"Locked":"Editable"}</p>{!v.is_locked && <button className="sv-btn sv-btn-sm" onClick={()=>void approveSyllabus(String(v.id))}>Approve & lock</button>}</div>)}</div></div>}
+            {section === "exams" && <div className="sv-grid" style={{gap:16,marginBottom:18}}><div className="sv-card-subtle" style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12,flexWrap:"wrap"}}><div><strong>All-India Classes 1–12, State Boards &amp; Competitive Exams Catalog</strong><div style={{fontSize:12,opacity:0.8}}>Ek click me Class 1–12 (CBSE, Bihar Board, UP Board, NCERT) + UPSC, BPSC, SSC, Railway, Banking, NEET, JEE, CUET, CTET, Police/Defence ke Subjects &amp; Topics database me load karein.</div></div><button className="sv-btn sv-btn-primary" disabled={seedingCatalog} onClick={()=>void seedFullAllIndiaCatalog()}>{seedingCatalog ? "Loading Catalog..." : "1-Click Load All Classes & Exams"}</button></div>{seedCatalogMsg && <div className="sv-alert sv-alert-info">{seedCatalogMsg}</div>}<form className="sv-card-subtle sv-grid" style={{gap:8}} onSubmit={(e)=>void createExam(e)}><strong>Create Exam Record</strong><input className="sv-input" placeholder="Exam name" value={newExam.name} onChange={e=>setNewExam(v=>({...v,name:e.target.value}))} required/><input className="sv-input" placeholder="Unique slug (e.g. bpsc)" value={newExam.slug} onChange={e=>setNewExam(v=>({...v,slug:e.target.value}))} required/><input className="sv-input" placeholder="Existing category slug" value={newExam.category_slug} onChange={e=>setNewExam(v=>({...v,category_slug:e.target.value}))} required/><input className="sv-input" placeholder="Existing authority code" value={newExam.authority_code} onChange={e=>setNewExam(v=>({...v,authority_code:e.target.value}))} required/><button className="sv-btn sv-btn-primary" type="submit">Create exam</button><small>Uses existing category and authority records. No syllabus or questions are invented.</small></form><div className="sv-card-subtle"><strong>Syllabus Versions & Approval</strong><select className="sv-select" value={selectedExamForSyllabus} onChange={e=>setSelectedExamForSyllabus(e.target.value)}><option value="">Choose exam</option>{examRows.map(e=><option key={String(e.slug)} value={String(e.slug)}>{String(e.name)}</option>)}</select><button className="sv-btn sv-btn-sm" style={{marginTop:8}} onClick={()=>void loadSyllabusVersions()} disabled={!selectedExamForSyllabus}>Load versions</button>{syllabusVersions.map(v=><div key={String(v.id)} style={{padding:10,borderBottom:"1px solid var(--sv-border)"}}><strong>Version {String(v.version_number)} · {String(v.label)}</strong><p style={{fontSize:12}}>{String(v.verification_status)} · {v.is_current?"Current":"Not current"} · {v.is_locked?"Locked":"Editable"}</p>{!v.is_locked && <button className="sv-btn sv-btn-sm" onClick={()=>void approveSyllabus(String(v.id))}>Approve & lock</button>}</div>)}</div></div>}
             {section === "exams" && (examRows.length ? <div className="sv-table-wrap"><table className="sv-table"><thead><tr><th>Exam</th><th>Slug</th><th>Authority</th><th>Official Website</th></tr></thead><tbody>{examRows.map(e=><tr key={e.id}><td>{e.name}</td><td>{e.slug}</td><td>{e.authority}</td><td>{e.official_website ? <a href={e.official_website} target="_blank" rel="noreferrer">Open</a> : "—"}</td></tr>)}</tbody></table></div> : <EmptyState title="No active exams" description="Exam records are loaded from Exam Intelligence. Add and approve exams through the secured admin APIs." />)}
             {section === "content" && (verificationRows.length ? <div className="sv-grid">{verificationRows.map((q,i)=><div className="sv-card-subtle" key={String(q.id||i)}><strong>{String(q.prompt_text||q.title||"Question")}</strong><p>{String(q.source_type||"")} · {String(q.verification_status||"")}</p><small>{String(q.source_url || q.pyq_source?.official_url || "No official source URL recorded")}</small><div style={{display:"flex",gap:8,marginTop:10}}><button className="sv-btn sv-btn-sm" onClick={()=>void verifyQuestion(q,"verified")}>Mark verified</button><button className="sv-btn sv-btn-sm" onClick={()=>void verifyQuestion(q,"rejected")}>Reject</button></div></div>)}</div> : <EmptyState title="Verification queue empty or unavailable" description="Only pending imported questions appear here. No placeholder questions are shown." />)}
             {section === "security" && (Object.keys(health).length ? <TelemetryGrid data={health as Record<string, unknown>} emptyMessage="No health metrics returned." /> : <EmptyState icon={<IconShield size={22}/>} title="Health snapshot unavailable" description="Sign in with a Django staff/superuser account. The endpoint never returns provider secrets."/>)}
@@ -786,7 +911,242 @@ export const AdminControlCenter: React.FC = () => {
                 )}
               </div>
             )}
-            {!["knowledge_db","exams","content","security","users","payments","support_desk","settings"].includes(section) && <EmptyState icon={<IconShield size={22}/>} title="This admin module needs additional implementation" description={`The ${section.replace("_"," ")} module has no complete admin workflow yet. It is not presented as working.`}/>}
+            {section === "all_india_hub" && (
+              <div className="sv-grid" style={{ gap: 16 }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <strong>All-India 12-Language &amp; Student-Gap Upgrade Control Hub</strong>
+                  <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                    <button className="sv-btn sv-btn-sm sv-btn-primary" disabled={seedingCatalog} onClick={() => void seedFullAllIndiaCatalog()}>
+                      {seedingCatalog ? "Seeding All-India Catalog..." : "1-Click Seed Classes 1–12, Boards, 21+ Exams & Topics"}
+                    </button>
+                    <button className="sv-btn sv-btn-sm" onClick={() => void loadAllIndiaSummary()}>Refresh Live Metrics</button>
+                  </div>
+                </div>
+                {seedCatalogMsg && <div className="sv-alert sv-alert-info">{seedCatalogMsg}</div>}
+                {allIndiaSummary ? (
+                  <>
+                    <div className="sv-grid sv-grid-3" style={{ gap: 12 }}>
+                      <StatCard label="Supported Languages" value={String(allIndiaSummary.supported_languages_count || 12)} />
+                      <StatCard label="Open Support Tickets" value={String(allIndiaSummary.metrics?.support_tickets_open ?? 0)} />
+                      <StatCard label="Current Affairs Published" value={String(allIndiaSummary.metrics?.current_affairs_published ?? 0)} />
+                      <StatCard label="Community Threads" value={String(allIndiaSummary.metrics?.community_threads_total ?? 0)} />
+                      <StatCard label="Offline Vault Saves" value={String(allIndiaSummary.metrics?.offline_vault_items_total ?? 0)} />
+                      <StatCard label="Important Questions" value={String(allIndiaSummary.metrics?.important_questions_total ?? 0)} />
+                      <StatCard label="Completed Mock Tests" value={String(allIndiaSummary.metrics?.completed_tests_total ?? 0)} />
+                      <StatCard label="AI Study Plans" value={String(allIndiaSummary.metrics?.study_plans_total ?? 0)} />
+                      <StatCard label="Total Students" value={String(allIndiaSummary.metrics?.total_students ?? 0)} />
+                    </div>
+                    <div className="sv-card-subtle" style={{ padding: 14 }}>
+                      <strong>Active Upgrade Modules ({(allIndiaSummary.modules_status || []).length})</strong>
+                      <div className="sv-grid sv-grid-2" style={{ gap: 8, marginTop: 10 }}>
+                        {(allIndiaSummary.modules_status || []).map((m: Record<string, any>) => (
+                          <div key={String(m.key)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 10px", borderRadius: 8, background: "rgba(99,102,241,0.06)" }}>
+                            <span style={{ fontSize: 13 }}>{String(m.name)}</span>
+                            <span className="sv-badge sv-badge-primary">LIVE</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="sv-card-subtle" style={{ padding: 14 }}>
+                      <strong>12 All-India Languages Enabled</strong>
+                      <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+                        {(allIndiaSummary.supported_languages || []).map((l: Record<string, any>) => (
+                          <span key={String(l.code)} className="sv-badge">{String(l.name)} ({String(l.native)})</span>
+                        ))}
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <EmptyState title="Loading All-India Upgrade Metrics" description="Click Refresh Live Metrics to fetch real database counts." />
+                )}
+              </div>
+            )}
+            {section === "current_affairs_admin" && (
+              <div className="sv-grid" style={{ gap: 16 }}>
+                <form className="sv-card-subtle sv-grid" style={{ gap: 10, padding: 14 }} onSubmit={(e) => void createCurrentAffairs(e)}>
+                  <strong>Publish Daily Current Affairs / Official Govt Exam Update</strong>
+                  <input className="sv-input" placeholder="Headline / Exam Alert Title (e.g. BPSC 71st Prelims Admit Card Out)" value={caForm.title} onChange={(e) => setCaForm((f) => ({ ...f, title: e.target.value }))} required />
+                  <textarea className="sv-input" rows={3} placeholder="Summary / Key exam points (Hindi or English)" value={caForm.summary} onChange={(e) => setCaForm((f) => ({ ...f, summary: e.target.value }))} required />
+                  <div className="sv-grid sv-grid-3" style={{ gap: 8 }}>
+                    <select className="sv-input" value={caForm.language} onChange={(e) => setCaForm((f) => ({ ...f, language: e.target.value }))}>
+                      <option value="hi">Hindi (hi)</option>
+                      <option value="en">English (en)</option>
+                      <option value="bn">Bengali (bn)</option>
+                      <option value="ta">Tamil (ta)</option>
+                      <option value="te">Telugu (te)</option>
+                      <option value="mr">Marathi (mr)</option>
+                    </select>
+                    <input className="sv-input" placeholder="Source Name (e.g. PIB, UPSC, BPSC)" value={caForm.primary_source_name} onChange={(e) => setCaForm((f) => ({ ...f, primary_source_name: e.target.value }))} />
+                    <input className="sv-input" placeholder="Official Source URL" value={caForm.primary_source_url} onChange={(e) => setCaForm((f) => ({ ...f, primary_source_url: e.target.value }))} />
+                  </div>
+                  <button className="sv-btn sv-btn-primary" type="submit">Publish Live to Student App</button>
+                </form>
+                {caMsg && <div className="sv-alert sv-alert-info">{caMsg}</div>}
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                  <strong>Published &amp; Draft Articles ({caArticles.length})</strong>
+                  <button className="sv-btn sv-btn-sm" onClick={() => void loadAdminCurrentAffairs()}>Refresh</button>
+                </div>
+                {caArticles.length === 0 ? (
+                  <EmptyState title="No Current Affairs articles yet" description="Publish your first daily current affairs or exam notification above." />
+                ) : (
+                  caArticles.map((a) => (
+                    <div key={String(a.id)} className="sv-card-subtle" style={{ padding: 12, display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start" }}>
+                      <div>
+                        <strong>{String(a.title)}</strong> <span className="sv-badge">{String(a.language).toUpperCase()}</span>{" "}
+                        <span className="sv-badge sv-badge-primary">{a.is_published ? "PUBLISHED" : "DRAFT"}</span>
+                        <p style={{ margin: "6px 0", fontSize: 13 }}>{String(a.summary)}</p>
+                        <small>{String(a.primary_source_name)} · {String(a.published_date)}</small>
+                      </div>
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button className="sv-btn sv-btn-sm" onClick={() => void actionCurrentAffairs(String(a.id), "toggle_publish")}>{a.is_published ? "Unpublish" : "Publish"}</button>
+                        <button className="sv-btn sv-btn-sm" onClick={() => void actionCurrentAffairs(String(a.id), "delete")}>Delete</button>
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+            {section === "community_iq_admin" && (
+              <div className="sv-grid" style={{ gap: 16 }}>
+                {commIqMsg && <div className="sv-alert sv-alert-info">{commIqMsg}</div>}
+                <form className="sv-card-subtle sv-grid" style={{ gap: 8, padding: 14 }} onSubmit={(e) => void createImportantQuestion(e)}>
+                  <strong>Quick-Add Bilingual Important Question (AI Important Questions Hub)</strong>
+                  <input className="sv-input" placeholder="Question (English)" value={iqForm.prompt_text} onChange={(e) => setIqForm((f) => ({ ...f, prompt_text: e.target.value }))} required />
+                  <input className="sv-input" placeholder="Question (Hindi - optional)" value={iqForm.prompt_text_hi} onChange={(e) => setIqForm((f) => ({ ...f, prompt_text_hi: e.target.value }))} />
+                  <div className="sv-grid sv-grid-3" style={{ gap: 8 }}>
+                    <select className="sv-input" value={iqForm.difficulty} onChange={(e) => setIqForm((f) => ({ ...f, difficulty: e.target.value }))}>
+                      <option value="easy">Easy</option>
+                      <option value="medium">Medium</option>
+                      <option value="hard">Hard</option>
+                    </select>
+                    <select className="sv-input" value={iqForm.question_type} onChange={(e) => setIqForm((f) => ({ ...f, question_type: e.target.value }))}>
+                      <option value="mcq">Objective (MCQ)</option>
+                      <option value="subjective">Subjective</option>
+                    </select>
+                    <select className="sv-input" value={iqForm.correct_option_key} onChange={(e) => setIqForm((f) => ({ ...f, correct_option_key: e.target.value }))}>
+                      <option value="A">Correct: A</option>
+                      <option value="B">Correct: B</option>
+                      <option value="C">Correct: C</option>
+                      <option value="D">Correct: D</option>
+                    </select>
+                  </div>
+                  <div className="sv-grid sv-grid-2" style={{ gap: 8 }}>
+                    <input className="sv-input" placeholder="Option A" value={iqForm.option_a} onChange={(e) => setIqForm((f) => ({ ...f, option_a: e.target.value }))} />
+                    <input className="sv-input" placeholder="Option B" value={iqForm.option_b} onChange={(e) => setIqForm((f) => ({ ...f, option_b: e.target.value }))} />
+                    <input className="sv-input" placeholder="Option C" value={iqForm.option_c} onChange={(e) => setIqForm((f) => ({ ...f, option_c: e.target.value }))} />
+                    <input className="sv-input" placeholder="Option D" value={iqForm.option_d} onChange={(e) => setIqForm((f) => ({ ...f, option_d: e.target.value }))} />
+                  </div>
+                  <input className="sv-input" placeholder="Explanation (English)" value={iqForm.explanation} onChange={(e) => setIqForm((f) => ({ ...f, explanation: e.target.value }))} />
+                  <input className="sv-input" placeholder="Explanation (Hindi)" value={iqForm.explanation_hi} onChange={(e) => setIqForm((f) => ({ ...f, explanation_hi: e.target.value }))} />
+                  <button className="sv-btn sv-btn-primary" type="submit">Publish Important Question</button>
+                </form>
+
+                <div className="sv-card-subtle" style={{ padding: 14 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                    <strong>Recent Important Questions ({importantQs.length})</strong>
+                    <button className="sv-btn sv-btn-sm" onClick={() => void loadAdminImportantQs()}>Refresh</button>
+                  </div>
+                  {importantQs.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: 13 }}>No important questions found yet.</p>
+                  ) : (
+                    importantQs.slice(0, 15).map((q) => (
+                      <div key={String(q.id)} style={{ padding: "8px 0", borderBottom: "1px solid rgba(148,163,184,0.2)" }}>
+                        <div style={{ fontSize: 13 }}><strong>[{String(q.difficulty).toUpperCase()}]</strong> {String(q.prompt_text)}</div>
+                        {q.prompt_text_hi && <div style={{ fontSize: 12, opacity: 0.85 }}>{String(q.prompt_text_hi)}</div>}
+                        <small>Answer: {String(q.correct_option_key)} · Status: {String(q.verification_status)}</small>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="sv-card-subtle" style={{ padding: 14 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                    <strong>Student Community Doubt Moderation ({communityThreads.length})</strong>
+                    <button className="sv-btn sv-btn-sm" onClick={() => void loadAdminCommunity()}>Refresh</button>
+                  </div>
+                  {communityThreads.length === 0 ? (
+                    <EmptyState title="No community threads yet" description="Student doubts posted in the Android/Web Community tab will appear here for moderation." />
+                  ) : (
+                    communityThreads.map((t) => (
+                      <div key={String(t.id)} style={{ padding: "10px 0", borderBottom: "1px solid rgba(148,163,184,0.2)", display: "flex", justifyContent: "space-between", gap: 12 }}>
+                        <div>
+                          <strong>{String(t.title)}</strong> {t.is_hidden && <span className="sv-badge">HIDDEN</span>} {t.is_resolved && <span className="sv-badge sv-badge-primary">RESOLVED</span>}
+                          <p style={{ margin: "4px 0", fontSize: 12.5 }}>{String(t.body)}</p>
+                          <small>{String(t.author_name)} ({String(t.author_email)}) · Replies: {String(t.reply_count)}</small>
+                        </div>
+                        <div style={{ display: "flex", gap: 6, flexShrink: 0, alignItems: "flex-start" }}>
+                          <button className="sv-btn sv-btn-sm" onClick={() => void actionCommunityThread(String(t.id), "toggle_hide")}>{t.is_hidden ? "Unhide" : "Hide"}</button>
+                          <button className="sv-btn sv-btn-sm" onClick={() => void actionCommunityThread(String(t.id), "toggle_resolve")}>{t.is_resolved ? "Reopen" : "Resolve"}</button>
+                          <button className="sv-btn sv-btn-sm" onClick={() => void actionCommunityThread(String(t.id), "delete")}>Delete</button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+            {section === "banners_contests" && (
+              <div className="sv-grid" style={{ gap: 16 }}>
+                <form className="sv-card-subtle sv-grid" style={{ gap: 8, padding: 14 }} onSubmit={(e) => void addHomeBanner(e)}>
+                  <strong>Home Screen Slider Banner Manager (Android &amp; Web)</strong>
+                  <input className="sv-input" placeholder="Banner Title (e.g. BPSC & Bihar Board Free Crash Course)" value={bannerForm.title} onChange={(e) => setBannerForm((b) => ({ ...b, title: e.target.value }))} required />
+                  <input className="sv-input" placeholder="Subtitle / Offer Tagline" value={bannerForm.subtitle} onChange={(e) => setBannerForm((b) => ({ ...b, subtitle: e.target.value }))} />
+                  <input className="sv-input" placeholder="Banner Image HTTPS URL (https://...)" value={bannerForm.image_url} onChange={(e) => setBannerForm((b) => ({ ...b, image_url: e.target.value }))} required />
+                  <button className="sv-btn sv-btn-primary" type="submit">Publish Home Banner</button>
+                </form>
+                {bannerMsg && <div className="sv-alert sv-alert-info">{bannerMsg}</div>}
+                <div className="sv-card-subtle" style={{ padding: 14 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                    <strong>Active Home Banners ({homeBanners.length})</strong>
+                    <button className="sv-btn sv-btn-sm" onClick={() => void loadHomeBanners()}>Refresh</button>
+                  </div>
+                  {homeBanners.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: 13 }}>No custom Home banners published yet.</p>
+                  ) : (
+                    homeBanners.map((b) => (
+                      <div key={String(b.id)} style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "8px 0", borderBottom: "1px solid rgba(148,163,184,0.2)" }}>
+                        <div>
+                          <strong>{String(b.title)}</strong>
+                          <div style={{ fontSize: 12, opacity: 0.8 }}>{String(b.subtitle || "")} · {String(b.image_url)}</div>
+                        </div>
+                        <button className="sv-btn sv-btn-sm" onClick={() => void deleteHomeBanner(String(b.id))}>Delete</button>
+                      </div>
+                    ))
+                  )}
+                </div>
+                <form className="sv-card-subtle sv-grid" style={{ gap: 8, padding: 14 }} onSubmit={(e) => void scheduleMonthlyLiveTest(e)}>
+                  <strong>Schedule New Monthly Live Mega Prize Test (1-Day Advance Form Gate)</strong>
+                  <input className="sv-input" value={monthlyLiveTitle} onChange={(e) => setMonthlyLiveTitle(e.target.value)} placeholder="Monthly Test Title" required />
+                  <input className="sv-input" value={monthlyLivePrize1} onChange={(e) => setMonthlyLivePrize1(e.target.value)} placeholder="Rank 1 Cash Prize (INR)" required />
+                  {monthlyLiveMsg && <div className="sv-alert sv-alert-info">{monthlyLiveMsg}</div>}
+                  <button className="sv-btn sv-btn-primary" type="submit">Create Monthly Live Mega Prize Test</button>
+                </form>
+                <div className="sv-card-subtle" style={{ padding: 14 }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
+                    <strong>100% Topper Fee-Back Refund Claims ({feeRefundClaims.length})</strong>
+                    <button className="sv-btn sv-btn-sm" onClick={() => void loadFeeRefundClaims()}>Load Claims</button>
+                  </div>
+                  {feeRefundMsg && <div className="sv-alert sv-alert-info">{feeRefundMsg}</div>}
+                  {feeRefundClaims.length === 0 ? (
+                    <p style={{ margin: 0, fontSize: 13 }}>No pending fee-back claims.</p>
+                  ) : (
+                    feeRefundClaims.map((c) => (
+                      <div key={String(c.id)} style={{ padding: "8px 0", borderBottom: "1px solid rgba(148,163,184,0.2)", display: "flex", justifyContent: "space-between", gap: 10 }}>
+                        <div>
+                          <strong>{String(c.student_name)} · {String(c.exam_name)} ({String(c.score_or_rank)})</strong>
+                          <div style={{ fontSize: 12 }}>Status: {String(c.status)} · Refund: ₹{String(c.refund_amount_inr || 0)}</div>
+                        </div>
+                        <div style={{ display: "flex", gap: 6 }}>
+                          <button className="sv-btn sv-btn-sm sv-btn-primary" onClick={() => void reviewFeeRefundClaim(String(c.id), "approved")}>Approve</button>
+                          <button className="sv-btn sv-btn-sm" onClick={() => void reviewFeeRefundClaim(String(c.id), "rejected")}>Reject</button>
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+            {!["knowledge_db","exams","content","security","users","payments","all_india_hub","support_desk","current_affairs_admin","community_iq_admin","banners_contests","settings"].includes(section) && <EmptyState icon={<IconShield size={22}/>} title="This admin module needs additional implementation" description={`The ${section.replace("_"," ")} module has no complete admin workflow yet. It is not presented as working.`}/>}
           </div>
         )}
       </main>

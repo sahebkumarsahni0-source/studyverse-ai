@@ -1,5 +1,6 @@
 from django.urls import path
 from . import views
+from . import all_india_admin
 
 urlpatterns = [
     path("overview/", views.admin_dashboard_overview, name="admin-center-overview"),
@@ -13,4 +14,12 @@ urlpatterns = [
     path("security-threats/<uuid:pk>/resolve/", views.admin_resolve_security_threat, name="admin-center-security-threat-resolve"),
     path("banners/", views.home_banners_view, name="admin-center-banners"),
     path("banners/<uuid:pk>/", views.delete_home_banner_view, name="admin-center-banner-delete"),
+    # All-India & Student-Gap Upgrade Admin Suite
+    path("all-india/summary/", all_india_admin.admin_all_india_summary, name="admin-all-india-summary"),
+    path("all-india/seed-catalog/", all_india_admin.admin_seed_all_india_catalog, name="admin-all-india-seed-catalog"),
+    path("all-india/current-affairs/", all_india_admin.admin_current_affairs, name="admin-all-india-current-affairs"),
+    path("all-india/current-affairs/<uuid:pk>/action/", all_india_admin.admin_current_affairs_action, name="admin-all-india-current-affairs-action"),
+    path("all-india/community/", all_india_admin.admin_community_threads, name="admin-all-india-community"),
+    path("all-india/community/<uuid:pk>/action/", all_india_admin.admin_community_thread_action, name="admin-all-india-community-action"),
+    path("all-india/important-questions/", all_india_admin.admin_important_questions, name="admin-all-india-important-questions"),
 ]
